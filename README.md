@@ -280,7 +280,8 @@ Every link carries a confidence label:
   `&Ledger` resolves to `Index::index` in std, and isn't linked.
 - `rust-analyzer scip` is not a stable interface. Tested with rust-analyzer
   0.3.3057 and its 2026-07-06 release; the ripgrep check runs every night
-  with the latest release too.
+  with the latest release too. Its 2026-10-19 release changed how symbols are
+  spelled; both spellings are read.
 
 Decisions and their reasons are logged in [`DECISIONS.md`](DECISIONS.md).
 

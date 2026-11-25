@@ -10,10 +10,23 @@ Any difference exits with 1.
 """
 import json
 import os
+import re
 import sys
 import tomllib
 
 CALLABLE = {"function", "method", "trait_method"}
+# From its 2026-10-19 release on, rust-analyzer starts a symbol with the Cargo
+# target its item is in: `... core <version> lib/fmt/Display#`.
+TARGET = re.compile(r"(lib|proc-macro|custom-build|(bin|test|example|bench)/[^/]+)/")
+
+
+def plain(symbol):
+    """A symbol without the target in front, so both spellings compare equal."""
+    head = symbol.split(" ", 4)
+    target = TARGET.match(head[-1]) if len(head) == 5 else None
+    if target:
+        head[-1] = head[-1][target.end():]
+    return " ".join(head)
 
 
 def counts(g):
@@ -41,18 +54,21 @@ g = json.load(open(graph_path))
 with open(expected_path, "rb") as f:
     want = tomllib.load(f)
 nodes = {n["id"]: n for n in g["nodes"]}
-by_place = {}
+by_place, outside = {}, {}
 for n in g["nodes"]:
     if n.get("file"):
         by_place.setdefault((n["file"], n["line"]), []).append(n)
+    else:
+        outside.setdefault(plain(n["id"]), []).append(n)
 
 
 def find(spec):
-    """`NAME @ FILE:LINE` for an item in the workspace, `NAME @ ID` for one outside it."""
+    """`NAME @ FILE:LINE` for an item in the workspace, `NAME @ ID` for one outside it,
+    whichever way rust-analyzer spells the ID."""
     name, _, where = spec.rpartition(" @ ")
     file, _, line = where.rpartition(":")
-    found = by_place.get((file, int(line)), []) if line.isdigit() else [nodes.get(where)]
-    return [n["id"] for n in found if n and n["name"] == name]
+    found = by_place.get((file, int(line)), []) if line.isdigit() else outside.get(plain(where), [])
+    return [n["id"] for n in found if n["name"] == name]
 
 
 def between(spec):
@@ -102,7 +118,16 @@ for spec in want.get("absent", []):
         problems.append(f"no item {' and no item '.join(gone)}")
     elif found:
         problems.append(f"wrong link is back: {spec['from']} -> {spec['to']}: {show(found)}")
-print(f"\n{len(want['link'])} links that must be there, {len(want.get('absent', []))} that must not")
+# Paths name tests in the `cargo test --exact` commands that `tests` prints.
+for spec, path in want.get("paths", {}).items():
+    ids = find(spec)
+    now = sorted({nodes[i]["path"] for i in ids})
+    if not ids:
+        problems.append(f"no item {spec}")
+    elif now != [path]:
+        problems.append(f"path of {spec}: {path} expected, {', '.join(now)} now")
+print(f"\n{len(want['link'])} links that must be there, {len(want.get('absent', []))} that must not, "
+      f"{len(want.get('paths', {}))} paths")
 
 if os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:

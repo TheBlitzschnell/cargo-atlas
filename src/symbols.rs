@@ -11,10 +11,90 @@
 //! what it is: `loader/` is a module, `impl#` starts an impl block,
 //! `[CsvReader]` and `[Loader]` are that impl's self type and trait, and
 //! `load().` is a method. So this symbol is `<CsvReader as Loader>::load`.
+//!
+//! rust-analyzer releases from 2026-10-19 on put the Cargo target first, so
+//! the same symbol reads `... lib/loader/impl#[CsvReader][Loader]load().`;
+//! [`Format`] says which spelling an index uses.
 
 use scip::symbol::{format_symbol, is_local_symbol, parse_symbol};
 use scip::types::Descriptor;
 use scip::types::descriptor::Suffix;
+
+/// How the rust-analyzer that made an index spells its symbols.
+///
+/// From its 2026-10-19 release on, rust-analyzer starts every symbol of a
+/// Cargo package with the target the item is in, so that a package's lib and
+/// bin can't give two items one symbol: `lib/`, `proc-macro/` or
+/// `custom-build/`, of which a package has one at most, or else the kind and
+/// the target's name, as in `bin/rg/` or `test/integration/`. That prefix by
+/// itself is the crate's root module. Earlier releases start with the
+/// modules, and call the root module `crate/`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    #[default]
+    Plain,
+    TargetFirst,
+}
+
+/// Targets a package has one of at most: their prefix is the kind alone.
+const SINGLE_TARGETS: [&str; 3] = ["lib", "proc-macro", "custom-build"];
+/// Targets a package can have several of: the kind, then the target's name.
+const NAMED_TARGETS: [&str; 4] = ["bin", "test", "example", "bench"];
+
+impl Format {
+    /// The format of an index, read from its symbols. A root module named
+    /// `crate/` settles it as [`Format::Plain`]. Without one, a symbol that
+    /// starts with a target kind makes it [`Format::TargetFirst`].
+    pub fn detect<'a>(symbols: impl IntoIterator<Item = &'a str>) -> Format {
+        let mut target_first = false;
+        for symbol in symbols {
+            if is_local_symbol(symbol) {
+                continue;
+            }
+            let Ok(parsed) = parse_symbol(symbol) else {
+                continue;
+            };
+            match parsed.descriptors.as_slice() {
+                [root] if is_module(root) && root.name == "crate" => return Format::Plain,
+                [first, ..]
+                    if is_module(first)
+                        && (SINGLE_TARGETS.contains(&first.name.as_str())
+                            || NAMED_TARGETS.contains(&first.name.as_str())) =>
+                {
+                    target_first = true;
+                }
+                _ => {}
+            }
+        }
+        if target_first {
+            Format::TargetFirst
+        } else {
+            Format::Plain
+        }
+    }
+
+    /// How many of the first descriptors name the target rather than a module.
+    fn target_len(self, descriptors: &[Descriptor]) -> usize {
+        if self == Format::Plain {
+            return 0;
+        }
+        match descriptors {
+            [kind, ..] if is_module(kind) && SINGLE_TARGETS.contains(&kind.name.as_str()) => 1,
+            [kind, name, ..]
+                if is_module(kind)
+                    && is_module(name)
+                    && NAMED_TARGETS.contains(&kind.name.as_str()) =>
+            {
+                2
+            }
+            _ => 0,
+        }
+    }
+}
+
+fn is_module(d: &Descriptor) -> bool {
+    matches!(suffix(d), Suffix::Namespace | Suffix::Package)
+}
 
 /// The header of the impl block an item sits in: `impl Loader for CsvReader`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,18 +188,31 @@ fn suffix(d: &Descriptor) -> Suffix {
     d.suffix.enum_value_or_default()
 }
 
-/// Takes a symbol string apart. Returns `None` for local symbols
-/// (variables inside a function) and for strings that don't parse.
-pub fn parse(symbol: &str) -> Option<ParsedSymbol> {
+/// Takes a symbol string apart, read in `format`. Returns `None` for local
+/// symbols (variables inside a function) and for strings that don't parse.
+/// A crate's root module comes back as the module `crate`, in either format.
+pub fn parse(symbol: &str, format: Format) -> Option<ParsedSymbol> {
     if is_local_symbol(symbol) {
         return None;
     }
-    let parsed = parse_symbol(symbol).ok()?;
+    let mut parsed = parse_symbol(symbol).ok()?;
     let package = parsed
         .package
         .as_ref()
         .map(|p| p.name.clone())
         .unwrap_or_default();
+    let target = format.target_len(&parsed.descriptors);
+    parsed.descriptors.drain(..target);
+    if target > 0 && parsed.descriptors.is_empty() {
+        return Some(ParsedSymbol {
+            package,
+            modules: Vec::new(),
+            impl_header: None,
+            owner: None,
+            name: "crate".to_string(),
+            shape: Shape::Module,
+        });
+    }
     let (last, rest) = parsed.descriptors.split_last()?;
 
     let mut modules = Vec::new();
@@ -188,12 +281,16 @@ fn add_impl_bracket(header: Option<&mut ImplHeader>, name: &str) {
 
 /// The symbol one level up: `loader/Loader#load().` becomes `loader/Loader#`.
 /// Returns `None` for top-level symbols and local symbols.
-pub fn parent(symbol: &str) -> Option<String> {
+pub fn parent(symbol: &str, format: Format) -> Option<String> {
     if is_local_symbol(symbol) {
         return None;
     }
     let mut parsed = parse_symbol(symbol).ok()?;
+    let target = format.target_len(&parsed.descriptors);
     parsed.descriptors.pop()?;
+    if parsed.descriptors.len() <= target {
+        return None; // Only the target is left: the item is at the top.
+    }
     // Leaving an impl's brackets behind would name half a header; drop them too.
     while parsed
         .descriptors
@@ -254,7 +351,7 @@ mod tests {
     const PREFIX: &str = "rust-analyzer cargo spike 0.1.0 ";
 
     fn p(descriptors: &str) -> ParsedSymbol {
-        parse(&format!("{PREFIX}{descriptors}")).expect("symbol should parse")
+        parse(&format!("{PREFIX}{descriptors}"), Format::Plain).expect("symbol should parse")
     }
 
     #[test]
@@ -306,12 +403,12 @@ mod tests {
 
     #[test]
     fn local_symbols_are_skipped() {
-        assert_eq!(parse("local 3"), None);
+        assert_eq!(parse("local 3", Format::Plain), None);
     }
 
     #[test]
     fn parents() {
-        let parent_of = |d: &str| parent(&format!("{PREFIX}{d}"));
+        let parent_of = |d: &str| parent(&format!("{PREFIX}{d}"), Format::Plain);
         assert_eq!(
             parent_of("loader/Loader#load()."),
             Some(format!("{PREFIX}loader/Loader#"))
@@ -353,11 +450,98 @@ mod tests {
         // rust-analyzer gives std's crates a URL where a version would be.
         let s = parse(
             "rust-analyzer cargo core https://github.com/rust-lang/rust/library/core fmt/Write#",
+            Format::Plain,
         )
         .expect("symbol should parse");
         assert_eq!(
             (s.package.as_str(), s.full_path(), s.shape),
             ("core", "fmt::Write".to_string(), Shape::Type)
         );
+    }
+
+    fn t(descriptors: &str) -> ParsedSymbol {
+        parse(&format!("{PREFIX}{descriptors}"), Format::TargetFirst).expect("symbol should parse")
+    }
+
+    #[test]
+    fn target_first_symbols_read_like_plain_ones() {
+        for (target_first, plain) in [
+            (
+                "lib/json_reader/impl#[JsonReader]parse().",
+                "json_reader/impl#[JsonReader]parse().",
+            ),
+            (
+                "bin/spike/loader/impl#[CsvReader][Loader]load().",
+                "loader/impl#[CsvReader][Loader]load().",
+            ),
+            ("test/api/tests/round_trip().", "tests/round_trip()."),
+            ("example/walk/main().", "main()."),
+            ("custom-build/main().", "main()."),
+            ("proc-macro/derive_it!", "derive_it!"),
+        ] {
+            assert_eq!(t(target_first), p(plain), "{target_first}");
+        }
+        let std = parse(
+            "rust-analyzer cargo core https://github.com/rust-lang/rust/library/core lib/fmt/Write#",
+            Format::TargetFirst,
+        )
+        .expect("symbol should parse");
+        assert_eq!(std.full_path(), "fmt::Write");
+    }
+
+    #[test]
+    fn a_target_alone_is_the_crate_root() {
+        for root in [
+            "lib/",
+            "bin/rg/",
+            "test/integration/",
+            "custom-build/",
+            "proc-macro/",
+        ] {
+            let s = t(root);
+            assert_eq!(
+                (s.shape, s.name.as_str(), s.modules.len()),
+                (Shape::Module, "crate", 0),
+                "{root}"
+            );
+        }
+    }
+
+    #[test]
+    fn target_first_parents_stop_at_the_target() {
+        let parent_of = |d: &str| parent(&format!("{PREFIX}{d}"), Format::TargetFirst);
+        assert_eq!(
+            parent_of("lib/loader/Loader#"),
+            Some(format!("{PREFIX}lib/loader/"))
+        );
+        assert_eq!(parent_of("lib/loader/"), None);
+        assert_eq!(
+            parent_of("bin/rg/flags/defs/"),
+            Some(format!("{PREFIX}bin/rg/flags/"))
+        );
+        assert_eq!(parent_of("bin/rg/flags/"), None);
+        assert_eq!(parent_of("lib/"), None);
+    }
+
+    #[test]
+    fn plain_symbols_keep_modules_named_like_targets() {
+        assert_eq!(p("test/util/helper().").full_path(), "test::util::helper");
+        assert_eq!(p("lib/").name, "lib");
+    }
+
+    #[test]
+    fn the_format_is_read_from_the_symbols() {
+        let with = |descriptors: &[&str]| {
+            let symbols: Vec<String> = descriptors.iter().map(|d| format!("{PREFIX}{d}")).collect();
+            Format::detect(symbols.iter().map(String::as_str))
+        };
+        assert_eq!(with(&["crate/", "loader/Loader#"]), Format::Plain);
+        // A module named `test` doesn't make a plain index look target-first.
+        assert_eq!(with(&["test/util/helper().", "crate/"]), Format::Plain);
+        assert_eq!(
+            with(&["lib/", "lib/loader/Loader#", "bin/spike/main()."]),
+            Format::TargetFirst
+        );
+        assert_eq!(with(&["main().", "local 1"]), Format::Plain);
     }
 }

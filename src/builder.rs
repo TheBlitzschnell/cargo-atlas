@@ -33,7 +33,7 @@ use crate::cargo_meta::Workspace;
 use crate::model::{
     Confidence, EdgeKind, Graph, GraphBuilder, Node, NodeKind, UnsafeKind, UnsafeSite, edge,
 };
-use crate::symbols::{self, ParsedSymbol, Shape};
+use crate::symbols::{self, Format, ParsedSymbol, Shape};
 use crate::syntax::{self, FileFacts, NameAt};
 use crate::targets;
 
@@ -119,6 +119,8 @@ struct Context<'a> {
     items: Vec<Item>,
     /// Package names in the workspace, normalized (`grep-cli` becomes `grep_cli`).
     workspace_packages: Vec<String>,
+    /// How this index spells its symbols.
+    format: Format,
 }
 
 impl Context<'_> {
@@ -199,10 +201,11 @@ fn is_crate_root(parsed: &ParsedSymbol) -> bool {
 pub fn build_graph(index: &Index, workspace: &Workspace, produced_by: String) -> Graph {
     let mut graph = GraphBuilder::default();
     let definitions = collect_definitions(index);
+    let format = Format::detect(definitions.keys().map(String::as_str));
     graph.stats.duplicate_symbols = definitions
         .iter()
         .filter(|(symbol, defs)| {
-            defs.len() > 1 && !symbols::parse(symbol).is_some_and(|p| is_crate_root(&p))
+            defs.len() > 1 && !symbols::parse(symbol, format).is_some_and(|p| is_crate_root(&p))
         })
         .count();
     let mut ctx = Context {
@@ -215,6 +218,7 @@ pub fn build_graph(index: &Index, workspace: &Workspace, produced_by: String) ->
             .iter()
             .map(|p| normalize(&p.name))
             .collect(),
+        format,
     };
 
     add_crate_nodes(&mut graph, workspace);
@@ -288,7 +292,8 @@ fn collect_definitions(index: &Index) -> HashMap<String, Vec<Definition>> {
     for doc in &index.documents {
         for occ in &doc.occurrences {
             let is_definition = occ.symbol_roles & SymbolRole::Definition as i32 != 0;
-            if !is_definition || symbols::parse(&occ.symbol).is_none() {
+            // Either format: only local and broken symbols don't parse.
+            if !is_definition || symbols::parse(&occ.symbol, Format::Plain).is_none() {
                 continue;
             }
             let Some(name_span) = Span::from_range(&occ.range) else {
@@ -407,7 +412,7 @@ fn add_item_nodes(graph: &mut GraphBuilder, ctx: &mut Context) {
     let mut all_symbols: Vec<&String> = ctx.definitions.keys().collect();
     all_symbols.sort();
     for symbol in all_symbols {
-        let Some(parsed) = symbols::parse(symbol) else {
+        let Some(parsed) = symbols::parse(symbol, ctx.format) else {
             continue;
         };
         if matches!(parsed.shape, Shape::Impl | Shape::Other) || is_crate_root(&parsed) {
@@ -451,13 +456,17 @@ fn add_item_nodes(graph: &mut GraphBuilder, ctx: &mut Context) {
 /// the occurrence syn saw, which matters when a line names one thing twice
 /// (`impl<T: Area> Area for W<T>`) or two things alike
 /// (`impl fmt::Write for W<dyn io::Write>`).
-fn symbols_named<'a>(on_line: Option<&SymbolsByLine<'a>>, at: &NameAt) -> Vec<(&'a str, bool)> {
+fn symbols_named<'a>(
+    on_line: Option<&SymbolsByLine<'a>>,
+    at: &NameAt,
+    format: Format,
+) -> Vec<(&'a str, bool)> {
     let Some(on_line) = on_line.and_then(|lines| lines.get(&at.line)) else {
         return Vec::new();
     };
     let mut named: Vec<(&str, bool)> = on_line
         .iter()
-        .filter(|(symbol, _)| symbols::parse(symbol).is_some_and(|p| p.name == at.name))
+        .filter(|(symbol, _)| symbols::parse(symbol, format).is_some_and(|p| p.name == at.name))
         .map(|&(symbol, column)| (symbol, column == at.column))
         .collect();
     // A stable sort, so the index's order holds within each group.
@@ -475,7 +484,7 @@ fn resolve_name_on_line(
     at: &NameAt,
     want: fn(NodeKind) -> bool,
 ) -> Option<String> {
-    symbols_named(on_line, at)
+    symbols_named(on_line, at, ctx.format)
         .into_iter()
         .filter_map(|(symbol, _)| ctx.resolve_node(graph, symbol, file, at.line))
         .find(|(node, _)| want(node.kind))
@@ -495,10 +504,12 @@ fn outside_trait(
     at: &NameAt,
 ) -> (String, Confidence) {
     // Type-shaped symbols (`Trait#`) that nothing in the workspace defines.
-    let outside: Vec<(&str, bool)> = symbols_named(on_line, at)
+    let outside: Vec<(&str, bool)> = symbols_named(on_line, at, ctx.format)
         .into_iter()
         .filter(|(symbol, _)| !ctx.definitions.contains_key(*symbol))
-        .filter(|(symbol, _)| symbols::parse(symbol).is_some_and(|p| p.shape == Shape::Type))
+        .filter(|(symbol, _)| {
+            symbols::parse(symbol, ctx.format).is_some_and(|p| p.shape == Shape::Type)
+        })
         .collect();
     let distinct: HashSet<&str> = outside.iter().map(|&(symbol, _)| symbol).collect();
     let exact = match outside.first() {
@@ -506,7 +517,7 @@ fn outside_trait(
         Some(&(symbol, false)) if distinct.len() == 1 => Some(symbol),
         _ => None,
     };
-    if let Some((symbol, parsed)) = exact.and_then(|s| Some((s, symbols::parse(s)?))) {
+    if let Some((symbol, parsed)) = exact.and_then(|s| Some((s, symbols::parse(s, ctx.format)?))) {
         graph.add_node(Node {
             id: symbol.to_string(),
             name: parsed.name.clone(),
@@ -669,8 +680,8 @@ fn add_containment(graph: &mut GraphBuilder, ctx: &Context, impls: &[ResolvedImp
             // Methods belong to the impl's self type, which may live in another module.
             impl_around(impls, &def.file, def.line).and_then(|b| b.self_type.clone())
         } else {
-            match symbols::parent(&item.symbol) {
-                Some(p) if symbols::parse(&p).is_some_and(|pp| is_crate_root(&pp)) => {
+            match symbols::parent(&item.symbol, ctx.format) {
+                Some(p) if symbols::parse(&p, ctx.format).is_some_and(|pp| is_crate_root(&pp)) => {
                     Some(crate_id(&item.parsed.package))
                 }
                 Some(p) => ctx
@@ -818,7 +829,7 @@ fn add_reference_edges(
             .map(|(node, c)| (node.id.clone(), node.kind, c))
         else {
             // Not a node. Count it if it points outside the workspace.
-            let outside = symbols::parse(&occ.symbol)
+            let outside = symbols::parse(&occ.symbol, ctx.format)
                 .is_some_and(|p| !ctx.workspace_packages.contains(&normalize(&p.package)));
             if outside {
                 graph.stats.external_references += 1;
@@ -1203,6 +1214,7 @@ mod tests {
             )]),
             items: Vec::new(),
             workspace_packages: Vec::new(),
+            format: Format::Plain,
         };
         let pick = |file: &str, line| {
             let (d, c) = ctx.resolve("s", file, line).unwrap();

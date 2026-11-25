@@ -143,6 +143,15 @@ kind = "derives"
 confidence = "SYNTAX"
 at = "crates/searcher/src/searcher/mod.rs:298"
 
+# Paths, which name tests in the `cargo test --exact` commands that `tests`
+# prints: one item in a lib, two in the rg binary, one in a tests/ file. On
+# 2026-11-25, `--exact` with each test's path ran exactly that test.
+[paths]
+"explicit_ignore @ crates/ignore/src/dir.rs:975" = "dir::tests::explicit_ignore"
+"search @ crates/core/main.rs:107" = "search"
+"test_after_context @ crates/core/flags/defs.rs:194" = "flags::defs::test_after_context"
+"gitignore_skip_bom @ crates/ignore/tests/gitignore_skip_bom.rs:10" = "gitignore_skip_bom"
+
 # Graphify's two wrong links from bench/README.md: no link of any kind.
 [[absent]]
 from = "<DecompressionMatcherBuilder as Default>::default @ crates/cli/src/decompress.rs:35"

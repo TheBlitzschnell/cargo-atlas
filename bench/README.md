@@ -92,8 +92,10 @@ Graphify errors, each a same-named function in the same file:
 `drift_check.py` against `expected-ripgrep-15.1.0.toml`: ten counts from this
 page, 14 links read against the code (a plain call, an operator, calls in a
 static's and a const's initializer, a SYNTAX call from a macro body, a
-CANDIDATE, impls of traits from std and serde, a derive, among others), and
-Graphify's two wrong links above, which must stay out. Any difference fails.
+CANDIDATE, impls of traits from std and serde, a derive, among others),
+Graphify's two wrong links above, which must stay out, and four paths, which
+name tests in the commands `tests` prints. Any difference fails. Each job then
+runs the test suite with its rust-analyzer.
 
 One job uses rust-analyzer 2026-07-06, the release the links were checked
 with, so if it fails, cargo-atlas changed. The other uses the latest release:
