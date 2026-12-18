@@ -58,9 +58,10 @@ cargo install cargo-xref
 rustup component add rust-analyzer rust-src
 ```
 
-It needs Rust 1.95 or later. `rust-src` matters: without the standard library's source, rust-analyzer can't
-expand macros like `println!` or infer std types, and calls hidden there go
-missing. `cargo xref build` warns if it's absent.
+It needs Rust 1.95 or later. `rust-src` matters: without the standard
+library's source, rust-analyzer can't expand macros like `println!` or infer
+std types, and calls hidden there go missing. `cargo xref build` warns if
+it's absent.
 
 ## Use
 
