@@ -1,0 +1,22 @@
+{
+  "name": "cargo-xref",
+  "version": "0.2.0",
+  "description": "Who calls a Rust function, what implements a trait, and which tests reach a function, answered from rust-analyzer's index instead of grep. Needs `cargo install cargo-xref`.",
+  "author": {
+    "name": "Sina Sepehrazar",
+    "url": "https://github.com/TheBlitzschnell"
+  },
+  "homepage": "https://github.com/TheBlitzschnell/cargo-xref",
+  "repository": "https://github.com/TheBlitzschnell/cargo-xref",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["rust", "rust-analyzer", "call-graph", "tests", "mcp"],
+  "network": {
+    "hosts": ["index.crates.io", "static.crates.io"]
+  },
+  "mcpServers": {
+    "xref": {
+      "command": "cargo-xref",
+      "args": ["serve"]
+    }
+  }
+}

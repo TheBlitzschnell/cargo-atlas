@@ -1,12 +1,16 @@
 # cargo-xref
 
+[![crates.io](https://img.shields.io/crates/v/cargo-xref.svg)](https://crates.io/crates/cargo-xref)
+[![CI](https://github.com/TheBlitzschnell/cargo-xref/actions/workflows/ci.yml/badge.svg)](https://github.com/TheBlitzschnell/cargo-xref/actions/workflows/ci.yml)
+
 A map of a Rust workspace that is as accurate as the compiler, built for AI
 coding assistants such as Claude Code. Ask "who calls this?", "what implements
 this trait?" or "which tests reach this function?" and get exact answers with
 `file:line`, instead of an assistant grepping through files.
 
-Status: prototype (0.1). The commands and the MCP server work on real
-workspaces. Claude Code skills come next.
+Status: 0.2. The commands, the MCP server and the Claude Code plugin work on
+real workspaces. Until December 2026 this project was called cargo-atlas; that
+name on crates.io belongs to a different tool.
 
 ## Why
 
@@ -35,10 +39,14 @@ position at a time ([`bench/LSP.md`](bench/LSP.md), on ripgrep):
   them as CANDIDATE. Operators, macro bodies and const initializers are
   missing from it too.
 - Measured by running each test, for the 22 of those functions that tests
-  run: `tests` found every test that runs them in its own process, listing
-  about 3 tests for each one that does. Walking the call hierarchy finds half, or 99.8% when
-  the walk also asks about trait methods, at a median of 13 requests where
-  `tests` takes one. Neither finds tests written through macros (see Limits).
+  run: `tests` found every test that runs them in its own process. Its first
+  list, the tests reached through calls alone, is what walking the call
+  hierarchy finds: half of the tests that run the functions, and 73% of the
+  tests it lists run them. Its second list, the tests reached only through a
+  call on a trait, holds the other half, and 25% of its tests run the
+  function. The call hierarchy finds those only when the walk also asks about
+  trait methods, at a median of 13 requests where `tests` takes one. Neither
+  finds tests written through macros (see Limits).
 
 The plugin is better for definitions, types, and code that is being edited;
 the two work together.
@@ -46,11 +54,11 @@ the two work together.
 ## Install
 
 ```sh
+cargo install cargo-xref
 rustup component add rust-analyzer rust-src
-cargo install --path .          # from a clone; a crates.io release comes later
 ```
 
-`rust-src` matters: without the standard library's source, rust-analyzer can't
+It needs Rust 1.95 or later. `rust-src` matters: without the standard library's source, rust-analyzer can't
 expand macros like `println!` or infer std types, and calls hidden there go
 missing. `cargo xref build` warns if it's absent.
 
@@ -121,8 +129,20 @@ file where Cargo finds targets on its own (`tests/`, `src/bin/`, `examples/`,
 
 ## Use it from Claude Code
 
-`cargo xref serve` answers the same questions as MCP tools on stdin and
-stdout. Register it once:
+The plugin in this repository starts `cargo xref serve`, which answers the
+same questions as MCP tools on stdin and stdout, and adds a skill that tells
+Claude when to use each one: before changing a function, when choosing the
+tests to run, when reviewing a change. With cargo-xref installed:
+
+```sh
+claude plugin marketplace add TheBlitzschnell/cargo-xref
+claude plugin install cargo-xref@cargo-xref
+```
+
+For a later version, run `claude plugin update cargo-xref@cargo-xref`, and
+`cargo install cargo-xref` again for the tool itself.
+
+Without the plugin, register the server alone:
 
 ```sh
 claude mcp add --transport stdio cargo-xref -- cargo-xref serve
@@ -161,6 +181,29 @@ command line. The server:
 A name that matches several items is an ordinary answer listing them, not an
 error, since the next step is to pick one.
 
+## Use it from other agents
+
+Codex CLI:
+
+```sh
+codex mcp add cargo-xref -- cargo-xref serve
+```
+
+Clients configured with a JSON file, such as Cursor's `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "cargo-xref": { "command": "cargo-xref", "args": ["serve"] }
+  }
+}
+```
+
+The skill, [`plugin/skills/xref/SKILL.md`](plugin/skills/xref/SKILL.md), is in
+the Agent Skills format: copy the `xref` folder into your agent's skills
+folder. It works through the command line too, without the MCP server. Each
+GitHub release has it as `cargo-xref-skill.zip`.
+
 ## Tests and unsafe code
 
 `cargo xref tests ITEM` walks the links backwards from ITEM to every function
@@ -174,6 +217,26 @@ Tests that reach first_unchecked  (edge-core/src/raw.rs:8)
 
 Run them:
   cargo test -p edge-core --lib -- --exact raw::tests::first_of_empty_is_zero
+```
+
+Tests that reach the item only through a call on a trait come second, with
+their own command. A call on `dyn Area` or on a generic `S: Area` may run any
+impl, so most of those tests run another one. On ripgrep, 73% of the tests in
+the first list run the function, and 25% of those in the second.
+
+```
+$ cargo xref tests "<Square as Area>::area"
+Tests that reach <Square as Area>::area  (edge-core/src/shapes.rs:21)
+  square_area_is_four  edge-core/tests/shapes.rs:4  via square_area
+
+Run them:
+  cargo test -p edge-core --test shapes -- --exact square_area_is_four
+
+Only through a call on a trait, which may run another impl instead (1 test):
+  total_of_two_shapes  edge-core/tests/shapes.rs:9  via total_dyn  (through a trait)
+
+Run these too:
+  cargo test -p edge-core --test shapes -- --exact total_of_two_shapes
 ```
 
 The command picks the test binary each test is in (`--lib`, `--bin NAME`,
@@ -270,9 +333,9 @@ Every link carries a confidence label:
   reaching `Glob::from_str`. Calls Rust makes without naming them (`drop`,
   `from` behind `?`, `next` in a `for` loop, `fmt` in `format!`) aren't in the
   code either; for those methods `tests` falls back to the tests that use the type.
-- Through a trait, `tests` lists every test that may reach the call: on
-  ripgrep, about 4 for each one that runs the function. Tests reached
-  through calls alone aren't listed apart yet.
+- A call on a trait may run any of its impls, so `tests` can't tell which
+  of the tests behind such a call reach a given impl. It lists them apart,
+  in its second list; on ripgrep, one in four of those runs the function.
 - `callers` on a trait method lists the calls made through the trait. A call
   on a concrete type resolves to that type's impl and is listed under it.
 - An operator is linked when rust-analyzer resolves it to an impl. It looks
@@ -297,8 +360,10 @@ starts `cargo xref serve` and talks MCP to it, as Claude Code does, including
 an edit followed by `refresh`. Without rust-analyzer the tests fail with
 install instructions; set `CARGO_XREF_SKIP_RA_TESTS=1` to skip them on
 purpose, and they say that they checked nothing. CI runs fmt, clippy and the
-tests on every push, and the ripgrep check (`.github/workflows/drift.yml`)
-every night.
+tests on every push, builds the crate from the files crates.io would get, and
+checks the plugin with `claude plugin validate`. The ripgrep check
+(`.github/workflows/drift.yml`) runs every night. How to release a version:
+[`CONTRIBUTING.md`](CONTRIBUTING.md#releasing).
 
 ## License
 

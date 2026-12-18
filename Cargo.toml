@@ -1,17 +1,26 @@
 [package]
 name = "cargo-xref"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
-description = "A compiler-accurate map of a Rust workspace for AI coding assistants"
+description = "Who calls a Rust function, what implements a trait, and which tests reach a function, resolved by rust-analyzer. A CLI and an MCP server for AI coding agents."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/TheBlitzschnell/cargo-xref"
 readme = "README.md"
-keywords = ["rust-analyzer", "code-graph", "claude", "cargo", "scip"]
-categories = ["development-tools", "command-line-utilities"]
-# The fixture has its own Cargo.toml, so Cargo leaves it out of the package
-# anyway; leave out the tests that need it too.
-exclude = ["tests/", ".github/"]
+keywords = ["rust-analyzer", "mcp", "call-graph", "code-navigation", "claude-code"]
+categories = ["development-tools", "development-tools::cargo-plugins", "command-line-utilities"]
+# Only what `cargo install` needs. The tests need fixture workspaces and
+# rust-analyzer, and the benchmark scripts need a ripgrep checkout; both stay
+# in the repository.
+include = [
+    "/src/**/*.rs",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
 
 [dependencies]
 # Error handling with context messages ("while running rust-analyzer: ...").
