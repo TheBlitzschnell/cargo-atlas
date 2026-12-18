@@ -1,0 +1,87 @@
+# Runs when a version tag such as v0.2.0 is pushed. It checks that the tag,
+# Cargo.toml, the plugin and CHANGELOG.md agree, publishes the crate to
+# crates.io, and creates the GitHub release with the changelog's notes and
+# the skill as a zip.
+#
+# Publishing uses crates.io's trusted publishing, so no token is stored here.
+# crates.io accepts it only after the crate's first version was published by
+# hand and this repository and workflow (release.yml) were added under the
+# crate's Settings > Trusted Publishing. A version that is already on
+# crates.io is skipped, so tagging the version published by hand only makes
+# the GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag, the crate and the plugin name the same version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          crate=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['package']['version'])")
+          plugin=$(jq -r .version plugin/.claude-plugin/plugin.json)
+          echo "tag $tag, crate $crate, plugin $plugin"
+          test "$tag" = "$crate"
+          test "$tag" = "$plugin"
+      - name: CHANGELOG.md has a section for it
+        run: grep -q "^## ${GITHUB_REF_NAME#v} " CHANGELOG.md
+      - name: Test
+        run: cargo test --locked
+      - name: Package for crates.io
+        run: cargo publish --dry-run --locked
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # for trusted publishing
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is this version on crates.io already?
+        id: crates
+        run: |
+          if curl -sf -A "cargo-xref release workflow" \
+              "https://crates.io/api/v1/crates/cargo-xref/${GITHUB_REF_NAME#v}" > /dev/null; then
+            echo "Already published; skipping."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: rust-lang/crates-io-auth-action@v1
+        if: steps.crates.outputs.published != 'true'
+        id: auth
+      - name: Publish to crates.io
+        if: steps.crates.outputs.published != 'true'
+        run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Notes from CHANGELOG.md
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '/^## /{keep = ($2 == version); next} keep' \
+            CHANGELOG.md > notes.md
+          cat notes.md
+      - name: The skill as a zip
+        run: cd plugin/skills && zip -r "$GITHUB_WORKSPACE/cargo-xref-skill.zip" xref
+      - name: Create the release
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "cargo-xref $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            cargo-xref-skill.zip
+        env:
+          GH_TOKEN: ${{ github.token }}

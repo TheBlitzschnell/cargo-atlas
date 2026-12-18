@@ -1,4 +1,5 @@
-# Format, lint and test on every push and pull request.
+# Format, lint and test on every push and pull request, and check that the
+# crate packages and the Claude Code plugin loads.
 # rustup reads rust-toolchain.toml, so the first cargo command installs
 # Rust 1.95.0 with rustfmt, clippy, rust-analyzer and rust-src.
 name: CI
@@ -6,6 +7,9 @@ name: CI
 on:
   push:
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -21,4 +25,24 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
-        run: cargo test
+        run: cargo test --locked
+      - name: Package for crates.io
+        # Builds the crate from the files crates.io would get.
+        run: cargo publish --dry-run --locked
+
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The crate and the plugin have the same version
+        run: |
+          crate=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['package']['version'])")
+          plugin=$(jq -r .version plugin/.claude-plugin/plugin.json)
+          echo "crate $crate, plugin $plugin"
+          test "$crate" = "$plugin"
+      - name: Validate the plugin and the marketplace
+        # Pinned, so a new Claude Code release can't fail this job on its own.
+        run: |
+          npm install --global @anthropic-ai/claude-code@2.1.352
+          claude plugin validate --strict ./plugin
+          claude plugin validate --strict .

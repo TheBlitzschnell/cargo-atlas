@@ -1,0 +1,14 @@
+{
+  "name": "cargo-xref",
+  "description": "The cargo-xref plugin: a rust-analyzer map of a Rust workspace for Claude Code.",
+  "owner": {
+    "name": "Sina Sepehrazar"
+  },
+  "plugins": [
+    {
+      "name": "cargo-xref",
+      "source": "./plugin",
+      "description": "Who calls a Rust function, what implements a trait, and which tests reach a function, answered from rust-analyzer's index instead of grep."
+    }
+  ]
+}

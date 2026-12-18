@@ -3,6 +3,13 @@
 One entry per decision: the date, what was decided, why, and what was rejected.
 Newest first.
 
+## 2026-12-18: Released on crates.io, with a Claude Code plugin in the repository
+- crates.io: `cargo install cargo-xref`. The package holds `src/`, the manifest, `Cargo.lock`, the README, the changelog and the licenses; the tests need the fixtures and rust-analyzer, so they stay in the repository. `Cargo.lock` moved off two yanked releases (serde 1.0.229, pin-project-lite 0.2.17).
+- Releases: pushing a version tag runs `release.yml`. It checks that the tag, `Cargo.toml`, the plugin and `CHANGELOG.md` agree, publishes with crates.io's trusted publishing, so no token is stored, and creates the GitHub release with the skill as a zip. crates.io takes trusted publishing only after a first version published by hand.
+- Claude Code: `plugin/` is the plugin, with the MCP server `xref` and the skill `xref`; `.claude-plugin/marketplace.json` makes the repository its marketplace. The plugin's `version` is the crate's, so users get the skill that matches the binary on crates.io; CI fails when the two differ, and checks both manifests with `claude plugin validate --strict`.
+- The skill is one `SKILL.md` in the Agent Skills format, and says how to ask through the MCP tools or the command line, so other agents can use it too.
+- Rejected: the plugin at the repository root, since installing it would copy the whole repository and a root `.mcp.json` would also start the server for anyone working on cargo-xref itself. Leaving `version` out, so every commit to main would reach users before the binary does. Prebuilt binaries, for now: the people who use it have cargo.
+
 ## 2026-12-18: `tests` lists the tests reached only through a trait apart
 - Measured on ripgrep (`bench/LSP.md`): of the tests `tests` reached through calls alone, 424 of 580 ran the function (73%); of those it reached only through a call on a trait, 423 of 1,712 (25%). One list mixed them, so an agent couldn't run the likely ones first.
 - Now: the first list and its command hold the tests reached along calls and references alone. A second list, "Only through a call on a trait, which may run another impl instead", has its own command. For `<NoIgnoreDot as Flag>::update`, all 104 tests are in the second list.

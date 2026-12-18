@@ -48,5 +48,30 @@ need `rustup component add rust-analyzer rust-src`. Set
 | `tests/spike.rs`, `tests/edge.rs`, `tests/implicit.rs` | End-to-end tests on the fixtures in `tests/fixtures`; `implicit` holds calls the code doesn't spell out and a package with several targets |
 | `tests/server.rs` | The MCP server over the real protocol, including an edit and `refresh` |
 | `tests/common/mod.rs` | Helpers shared by the end-to-end tests |
-| `bench/` | The ripgrep checks: agreement with Graphify, precision and recall samples |
-| `.github/workflows/ci.yml` | fmt, clippy and tests on every push |
+| `bench/` | The ripgrep checks: agreement with Graphify, precision and recall samples, the comparison with the language server |
+| `plugin/` | The Claude Code plugin: its manifest (`.claude-plugin/plugin.json`), which starts `cargo-xref serve`, and the skill (`skills/xref/SKILL.md`) |
+| `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace that lists `plugin/` |
+| `.github/workflows/ci.yml` | fmt, clippy, tests and the crate package on every push; the plugin's manifest checks |
+| `.github/workflows/drift.yml` | Every night: the ripgrep map against links read by hand, with two rust-analyzer releases |
+| `.github/workflows/release.yml` | On a version tag: publish to crates.io and create the GitHub release |
+
+## Releasing
+
+1. Set the new version in `Cargo.toml` and in `plugin/.claude-plugin/plugin.json`
+   (CI fails when they differ), run `cargo build` so `Cargo.lock` follows, and
+   add a `## X.Y.Z - date` section to `CHANGELOG.md`.
+2. Merge to `main` once CI passes.
+3. Tag the merge and push the tag:
+
+   ```sh
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+   The release workflow checks that the tag, the crate, the plugin and the
+   changelog agree, publishes the crate to crates.io with trusted publishing,
+   and creates the GitHub release with the changelog's notes and the skill as
+   a zip.
+
+Plugin users get the new version with `claude plugin update cargo-xref@cargo-xref`,
+since the plugin's `version` pins what they have until it changes.

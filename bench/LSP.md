@@ -78,7 +78,8 @@ the function. The tests it reaches only through a call behind a trait, a
 CANDIDATE link, are 1,712 more, and 423 of them run the function. So for a
 function behind a trait, `tests` lists far more tests than run it:
 `<NoIgnoreDot as Flag>::update` is run by one test, and `tests` lists 104
-tests of the flag parser, which calls `update` through `&dyn Flag`.
+tests of the flag parser, which calls `update` through `&dyn Flag`. Since
+0.2, `tests` prints those apart, in a second list with its own command.
 
 The answers are of similar size: cargo-xref's `tests` prints a median of
 6,300 characters (at most 23,300); the replies of the walk with hops add up
@@ -140,7 +141,8 @@ On a 2-core Linux VM, over four runs; times are wall-clock.
   same tests from the language server, at a median of 13 requests in 5
   rounds.
 - Through a trait, cargo-xref lists about four tests for each one that runs
-  the function; the call hierarchy finds none of them.
+  the function (since 0.2 in a list of their own); the call hierarchy finds
+  none of them.
 - Both miss tests written through macros, and calls inside a program a test
   starts.
 
@@ -149,9 +151,10 @@ being edited; cargo-xref for the questions that span the workspace.
 
 What to improve next, from these numbers:
 
-1. Split `tests` in two: the tests reached through calls (73% of them run
-   the function here) and those reached only through a trait (25%), each
-   with its own command.
+1. Done in 0.2: `tests` lists the tests reached through calls (73% of them
+   run the function here) apart from those reached only through a trait
+   (25%), each list with its own command. The measurements above are from
+   before; they count the two lists together.
 2. Tests written through macros: mark them and link them to what the
    macro's body calls.
 3. `callers` on a trait method: also list the calls that resolve to its
