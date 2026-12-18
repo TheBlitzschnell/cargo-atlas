@@ -8,9 +8,9 @@ coding assistants such as Claude Code. Ask "who calls this?", "what implements
 this trait?" or "which tests reach this function?" and get exact answers with
 `file:line`, instead of an assistant grepping through files.
 
-Status: 0.2. The commands, the MCP server and the Claude Code plugin work on
-real workspaces. Until December 2026 this project was called cargo-atlas; that
-name on crates.io belongs to a different tool.
+Status: 0.2. The commands and the MCP server work on real workspaces, and a
+Claude Code plugin sets them up with a skill. Until December 2026 this project
+was called cargo-atlas; that name on crates.io belongs to a different tool.
 
 ## Why
 
