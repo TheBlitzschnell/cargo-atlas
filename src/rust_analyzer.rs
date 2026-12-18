@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::model::Features;
 
 /// Environment variable that points at a specific rust-analyzer binary.
-pub const BINARY_ENV: &str = "CARGO_ATLAS_RUST_ANALYZER";
+pub const BINARY_ENV: &str = "CARGO_XREF_RUST_ANALYZER";
 
 /// True when the standard library's source code is where rust-analyzer looks.
 ///
@@ -49,7 +49,7 @@ fn rust_src_path() -> Option<PathBuf> {
     std::path::absolute(&path).ok()
 }
 
-/// The rust-analyzer to run: `$CARGO_ATLAS_RUST_ANALYZER`, or `rust-analyzer` on the PATH.
+/// The rust-analyzer to run: `$CARGO_XREF_RUST_ANALYZER`, or `rust-analyzer` on the PATH.
 pub fn binary() -> PathBuf {
     std::env::var_os(BINARY_ENV)
         .map(PathBuf::from)
@@ -61,7 +61,7 @@ pub fn binary() -> PathBuf {
 ///
 /// Runs in the workspace, like [`write_index`]: rustup's `rust-analyzer`
 /// picks its toolchain from the folder it runs in, which should be the
-/// workspace's `rust-toolchain.toml`, not wherever cargo-atlas was started.
+/// workspace's `rust-toolchain.toml`, not wherever cargo-xref was started.
 pub fn version(workspace_root: &Path) -> Result<String> {
     let output = Command::new(binary())
         .arg("--version")
@@ -107,7 +107,7 @@ fn config_json(features: &Features) -> serde_json::Value {
 /// This is the slow step: rust-analyzer loads and type-checks the whole workspace.
 ///
 /// rust-analyzer's own progress output is captured, not passed through: when
-/// cargo-atlas runs as an MCP server, its stdout carries the protocol and
+/// cargo-xref runs as an MCP server, its stdout carries the protocol and
 /// must hold nothing else. The output is shown only if the run fails.
 pub fn write_index(workspace_root: &Path, out: &Path, features: &Features) -> Result<()> {
     let config_path = out.with_file_name("rust-analyzer.json");

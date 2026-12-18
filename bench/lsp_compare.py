@@ -1,4 +1,4 @@
-"""cargo-atlas against the rust-analyzer language server, the one Claude Code's
+"""cargo-xref against the rust-analyzer language server, the one Claude Code's
 rust-analyzer-lsp plugin starts, on two questions an AI assistant asks before
 changing a function: who calls it, and which tests run it.
 
@@ -6,8 +6,8 @@ changing a function: who calls it, and which tests run it.
     python3 bench/test_reach.py COPY_OF_WORKSPACE targets.json reach.json
     python3 bench/lsp_compare.py run WORKSPACE reach.json > report.txt
 
-Needs `.atlas/graph.json` (cargo atlas build), cargo-atlas ($CARGO_ATLAS or
-on the PATH) and rust-analyzer ($CARGO_ATLAS_RUST_ANALYZER or on the PATH),
+Needs `.xref/graph.json` (cargo xref build), cargo-xref ($CARGO_XREF or
+on the PATH) and rust-analyzer ($CARGO_XREF_RUST_ANALYZER or on the PATH),
 started with no settings, as the plugin starts it. Both sides use the same
 rust-analyzer, so what differs is the interface, not the analysis.
 
@@ -20,7 +20,7 @@ also asks for the callers of the trait method when it meets the method of an
 impl, as an agent who knows Rust would: 3 more requests each time, one to find
 the trait method, one to point the language server at it, one for its callers.
 The probes below are lines of ripgrep 15.1.0. Raw results go to
-.atlas/lsp_compare.json.
+.xref/lsp_compare.json.
 """
 import collections
 import functools
@@ -56,7 +56,7 @@ PROBES = [
 
 
 def load(ws):
-    g = json.load(open(os.path.join(ws, ".atlas/graph.json")))
+    g = json.load(open(os.path.join(ws, ".xref/graph.json")))
     g["by_id"] = {n["id"]: n for n in g["nodes"]}
     g["in"], g["out"] = collections.defaultdict(list), collections.defaultdict(list)
     for e in g["edges"]:
@@ -263,20 +263,20 @@ class Agent:
         return tests, bool(queue), rounds
 
 
-def atlas_cli(ws, *args):
+def xref_cli(ws, *args):
     start = time.time()
-    out = subprocess.run([os.environ.get("CARGO_ATLAS", "cargo-atlas"), *args, "--dir", ws],
+    out = subprocess.run([os.environ.get("CARGO_XREF", "cargo-xref"), *args, "--dir", ws],
                          capture_output=True, text=True).stdout
     return out, time.time() - start
 
 
-def atlas_sites(g, node_id):
+def xref_sites(g, node_id):
     """The call sites `callers` lists: (file, line) -> confidence."""
     return {(e["file"], ln): e["confidence"] for e in g["in"][node_id] if e["kind"] in WALK for ln in e["lines"]}
 
 
-def atlas_tests(g, node_id):
-    """The tests `cargo atlas tests` lists for a function, as src/query.rs finds them."""
+def xref_tests(g, node_id):
+    """The tests `cargo xref tests` lists for a function, as src/query.rs finds them."""
     def walk(starts):
         seen, queue = set(starts), list(starts)
         while queue:
@@ -306,7 +306,7 @@ def atlas_tests(g, node_id):
 
 
 def cli_tests(out):
-    """Tests in `cargo atlas tests` output, and how many more it says it left out."""
+    """Tests in `cargo xref tests` output, and how many more it says it left out."""
     shown = {(m.group(1), int(m.group(2))) for m in re.finditer(r"^  \S+\s+(\S+\.rs):(\d+)\s", out, re.M)}
     more = re.search(r"^  \.\.\. and (\d+) more", out, re.M)
     return shown, int(more.group(1)) if more else 0
@@ -336,8 +336,8 @@ def truth(g, reach, tid):
 
 
 def mcp_server(ws, queries):
-    """`cargo atlas serve` as Claude Code runs it: seconds per tools/call, and its memory."""
-    p = subprocess.Popen([os.environ.get("CARGO_ATLAS", "cargo-atlas"), "serve", "--dir", ws],
+    """`cargo xref serve` as Claude Code runs it: seconds per tools/call, and its memory."""
+    p = subprocess.Popen([os.environ.get("CARGO_XREF", "cargo-xref"), "serve", "--dir", ws],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 
     def call(i, method, params):
@@ -375,11 +375,11 @@ def summary(out, g):
     rand = [t for t in out["targets"] if t["why"] == "random"]
     kinds = collections.Counter()
     for t in rand:
-        a = {(f, ln): c for f, ln, c in t["atlas_sites"]}
+        a = {(f, ln): c for f, ln, c in t["xref_sites"]}
         lsp, hop = {tuple(x) for x in t["lsp_sites"]}, {tuple(x) for x in t["lsp_hop_sites"]}
-        kinds["same" if set(a) == lsp else "atlas has more" if lsp < set(a) else "lsp has more" if set(a) < lsp
+        kinds["same" if set(a) == lsp else "xref has more" if lsp < set(a) else "lsp has more" if set(a) < lsp
               else "both differ"] += 1
-        kinds.update(f"atlas-only site, {a[s]}" for s in set(a) - lsp)
+        kinds.update(f"xref-only site, {a[s]}" for s in set(a) - lsp)
         kinds["lsp-only site"] += len(lsp - set(a))
         if set(a) != lsp:
             kinds["with the trait hop: same" if hop == set(a) else "with the trait hop: still differs"] += 1
@@ -400,34 +400,34 @@ def summary(out, g):
         true = sum(len(t["truth_in_process"]) for t in run)
         print(f"\nWhich tests run it, {label}: {len(ts)} measured, {len(run)} run by a test in its own process "
               f"({true} pairs); {sum(len(t['truth_subprocess_only']) for t in ts)} more pairs only inside a program a test starts")
-        for tool in ("atlas", "lsp", "lsp_hop"):
+        for tool in ("xref", "lsp", "lsp_hop"):
             hit = sum(t["scores"][tool]["hit"] for t in run)
             listed = sum(t["scores"][tool]["found"] for t in run)
             print(f"  {tool:8} recall {hit}/{true} = {hit / true:.1%}, complete for {sum(t['scores'][tool]['hit'] == len(t['truth_in_process']) for t in run)}"
                   f" and empty for {sum(t['scores'][tool]['hit'] == 0 for t in run)} of {len(run)}; lists {listed} (precision {hit / max(listed, 1):.1%});"
                   f" lists tests for {sum(1 for t in ts if not t['truth_in_process'] and t['scores'][tool]['found'])} of the"
                   f" {len(ts) - len(run)} that no test runs")
-        plain = [t for t in run if not t["atlas_fallback"]]
-        calls = [(walk(t["node"], {"calls", "references"}), {tuple(x) for x in t["atlas_tests"]},
+        plain = [t for t in run if not t["xref_fallback"]]
+        calls = [(walk(t["node"], {"calls", "references"}), {tuple(x) for x in t["xref_tests"]},
                   {tuple(x) for x in t["truth_in_process"]}, {tuple(x) for x in t["lsp_tests"]}) for t in plain]
         e_hit, e_n = sum(len(e & tr) for e, a, tr, l in calls), sum(len(e) for e, a, tr, l in calls)
         c_hit, c_n = sum(len((a - e) & tr) for e, a, tr, l in calls), sum(len(a - e) for e, a, tr, l in calls)
-        print(f"  atlas through calls only: {e_hit} of {e_n} listed run it; the same tests as the language server's walk for "
+        print(f"  xref through calls only: {e_hit} of {e_n} listed run it; the same tests as the language server's walk for "
               f"{sum(e == l for e, a, tr, l in calls)} of {len(calls)}. Through a trait: {c_hit} of {c_n}")
         for key in ("lsp_tests_cost", "lsp_hop_tests_cost"):
             req, rounds, chars = ([t[key][k] for t in ts] for k in ("requests", "rounds", "chars"))
             print(f"  {key}: requests median {statistics.median(req)}, max {max(req)}; rounds median {statistics.median(rounds)},"
                   f" max {max(rounds)}; characters median {statistics.median(chars)}, max {max(chars)}")
-        chars = [t["atlas_tests_chars"] for t in ts]
-        print(f"  atlas `tests`: 1 call; characters median {statistics.median(chars)}, max {max(chars)}")
+        chars = [t["xref_tests_chars"] for t in ts]
+        print(f"  xref `tests`: 1 call; characters median {statistics.median(chars)}, max {max(chars)}")
 
     print("\nProbes:")
     for t in out["targets"]:
         if t["why"] != "random":
             s = t.get("scores")
-            print(f"  {t['label'][:46]:46} callers atlas {len(t['atlas_sites']):2} lsp {len(t['lsp_sites']):2} hop {len(t['lsp_hop_sites']):2}"
+            print(f"  {t['label'][:46]:46} callers xref {len(t['xref_sites']):2} lsp {len(t['lsp_sites']):2} hop {len(t['lsp_hop_sites']):2}"
                   f" refs {len(t['lsp_references']):2}" + (f" | tests: run by {len(t['truth_in_process'])} (+{len(t['truth_subprocess_only'])} via rg),"
-                  f" atlas {s['atlas']['hit']}/{s['atlas']['found']}, lsp {s['lsp']['hit']}/{s['lsp']['found']},"
+                  f" xref {s['xref']['hit']}/{s['xref']['found']}, lsp {s['lsp']['hit']}/{s['lsp']['found']},"
                   f" hop {s['lsp_hop']['hit']}/{s['lsp_hop']['found']}" if s else ""))
 
 
@@ -439,28 +439,28 @@ def main():
         json.dump([{k: t[k] for k in ("id", "file", "line", "name")} for t in targets], sys.stdout, indent=1)
         return
     reach = json.load(open(sys.argv[3]))
-    lsp = Lsp(os.environ.get("CARGO_ATLAS_RUST_ANALYZER", "rust-analyzer"), ws)
+    lsp = Lsp(os.environ.get("CARGO_XREF_RUST_ANALYZER", "rust-analyzer"), ws)
     lsp.ready.wait(1200)
     agent = Agent(lsp, ws, g)
     out = {"lsp_ready_seconds": round(lsp.ready_at, 1), "targets": []}
     print(f"rust-analyzer quiescent after {lsp.ready_at:.1f} s")
     for t in targets:
         node = g["by_id"][t["node"]]
-        a_sites = atlas_sites(g, t["node"])
+        a_sites = xref_sites(g, t["node"])
         mark = agent.mark()
         item = agent.item(t["name"], t["file"], t["line"])
         plain = agent.sites(item, hop=False) if item else {}
         callers_cost = agent.since(mark)
         hop = agent.sites(item, hop=True) if item else {}
         refs = {(lsp.rel(x["uri"]), x["range"]["start"]["line"] + 1) for x in agent.references(t["name"], t["file"], t["line"])}
-        text, secs = atlas_cli(ws, "callers", f"{node['file']}:{node['line']}")
-        rec = dict(t, atlas_sites=sorted([*k, c] for k, c in a_sites.items()), lsp_sites=sorted(plain),
+        text, secs = xref_cli(ws, "callers", f"{node['file']}:{node['line']}")
+        rec = dict(t, xref_sites=sorted([*k, c] for k, c in a_sites.items()), lsp_sites=sorted(plain),
                    lsp_hop_sites=sorted(hop), lsp_references=sorted(refs), lsp_callers_cost=callers_cost,
-                   atlas_callers_chars=len(text), atlas_callers_seconds=round(secs, 3))
+                   xref_callers_chars=len(text), xref_callers_seconds=round(secs, 3))
         if t["id"] in reach["instrumented"]:
             inproc, subproc = truth(g, reach, t["id"])
-            a_tests, fallback = atlas_tests(g, t["node"])
-            text, secs = atlas_cli(ws, "tests", f"{node['file']}:{node['line']}")
+            a_tests, fallback = xref_tests(g, t["node"])
+            text, secs = xref_cli(ws, "tests", f"{node['file']}:{node['line']}")
             shown, more = cli_tests(text)
             assert shown <= a_tests and len(shown) + more == len(a_tests), (t["id"], len(shown), more, len(a_tests))
             mark = agent.mark()
@@ -470,16 +470,16 @@ def main():
             h_tests, h_capped, h_rounds = agent.tests(item, hop=True) if item else (set(), False, 0)
             hop_cost = dict(agent.since(mark), rounds=h_rounds)
             rec.update(truth_in_process=sorted(inproc), truth_subprocess_only=sorted(subproc),
-                       atlas_tests=sorted(a_tests), atlas_fallback=fallback, atlas_tests_chars=len(text),
-                       atlas_tests_seconds=round(secs, 3), lsp_tests=sorted(l_tests), lsp_tests_cost=tests_cost,
+                       xref_tests=sorted(a_tests), xref_fallback=fallback, xref_tests_chars=len(text),
+                       xref_tests_seconds=round(secs, 3), lsp_tests=sorted(l_tests), lsp_tests_cost=tests_cost,
                        lsp_tests_capped=capped, lsp_hop_tests=sorted(h_tests), lsp_hop_tests_cost=hop_cost,
                        lsp_hop_tests_capped=h_capped,
-                       scores={"atlas": score(a_tests, inproc), "lsp": score(l_tests, inproc),
+                       scores={"xref": score(a_tests, inproc), "lsp": score(l_tests, inproc),
                                "lsp_hop": score(h_tests, inproc)})
         out["targets"].append(rec)
         s = rec.get("scores")
-        print(f"{t['id']} {t['label'][:48]:48} callers atlas {len(a_sites):3} lsp {len(plain):3} hop {len(hop):3} refs {len(refs):3}"
-              + (f" | tests truth {len(rec['truth_in_process']):3} atlas {s['atlas']['found']:3} ({s['atlas']['hit']:3})"
+        print(f"{t['id']} {t['label'][:48]:48} callers xref {len(a_sites):3} lsp {len(plain):3} hop {len(hop):3} refs {len(refs):3}"
+              + (f" | tests truth {len(rec['truth_in_process']):3} xref {s['xref']['found']:3} ({s['xref']['hit']:3})"
                  f" lsp {s['lsp']['found']:3} ({s['lsp']['hit']:3}) hop {s['lsp_hop']['found']:3} ({s['lsp_hop']['hit']:3})"
                  f" req {rec['lsp_tests_cost']['requests']}/{rec['lsp_hop_tests_cost']['requests']}" if s else ""),
               flush=True)
@@ -487,14 +487,14 @@ def main():
                   "peak_rss_mb": lsp.peak_rss_mb()}
     lsp.close()
     probes = [(tool, f"{t['file']}:{t['line']}") for t in targets for tool in ("callers", "tests")]
-    out["atlas_server"] = mcp_server(ws, probes)
-    json.dump(out, open(os.path.join(ws, ".atlas/lsp_compare.json"), "w"), indent=1)
+    out["xref_server"] = mcp_server(ws, probes)
+    json.dump(out, open(os.path.join(ws, ".xref/lsp_compare.json"), "w"), indent=1)
     summary(out, g)
     print(f"\nrust-analyzer: quiescent after {out['lsp_ready_seconds']} s, {out['lsp']['requests']} requests in "
           f"{out['lsp']['request_seconds']} s, peak RSS {out['lsp']['peak_rss_mb']} MB")
-    print(f"cargo atlas serve: first call {out['atlas_server']['first_call_seconds']} s, then median "
-          f"{out['atlas_server']['median_seconds'] * 1000:.1f} ms over {out['atlas_server']['calls']} calls, peak RSS "
-          f"{out['atlas_server']['peak_rss_mb']} MB")
+    print(f"cargo xref serve: first call {out['xref_server']['first_call_seconds']} s, then median "
+          f"{out['xref_server']['median_seconds'] * 1000:.1f} ms over {out['xref_server']['calls']} calls, peak RSS "
+          f"{out['xref_server']['peak_rss_mb']} MB")
 
 
 if __name__ == "__main__":

@@ -6,12 +6,12 @@ Linux VM. Run on 2026-11-16, after the 2026-10-23 changes (see
 `DECISIONS.md`).
 
 The first run, on 2026-09-25 and 2026-09-26, used Rust 1.95.0 and
-rust-analyzer 0.3.3057. The cargo-atlas from before the 2026-10-23 changes,
+rust-analyzer 0.3.3057. The cargo-xref from before the 2026-10-23 changes,
 run in the new setup, gives that run's counts and Graphify comparison again,
 so the differences below come from those changes, not from the newer
 rust-analyzer.
 
-How cargo-atlas compares with the rust-analyzer language server that Claude
+How cargo-xref compares with the rust-analyzer language server that Claude
 Code's LSP plugin runs, measured against tests that were run: `LSP.md`.
 
 ## Checked by reading the code
@@ -70,7 +70,7 @@ stayed the same.
 
 ## Agreement with Graphify
 
-| Measure | cargo-atlas | Graphify |
+| Measure | cargo-xref | Graphify |
 | --- | --- | --- |
 | Function-to-function call links | 5,947 (EXACT) | 2,809 (2,684 EXTRACTED, 125 INFERRED) |
 | Possible trait impls per call | 4,411 CANDIDATE links | none |
@@ -98,7 +98,7 @@ name tests in the commands `tests` prints. Any difference fails. Each job then
 runs the test suite with its rust-analyzer.
 
 One job uses rust-analyzer 2026-07-06, the release the links were checked
-with, so if it fails, cargo-atlas changed. The other uses the latest release:
+with, so if it fails, cargo-xref changed. The other uses the latest release:
 if only it fails, rust-analyzer changed what it reports. Both keep their graph
 for 30 days. To list every link that differs between the two:
 
@@ -120,7 +120,7 @@ From the 2026-09-25 run; not run again since.
 | tokio 1.47.1 | 159k lines, 636 files | 36 to 45 s | 12,512 call links; 216 symbols shared by several items |
 | mini-redis (2026-04-15) | small | 6 to 12 s | Calls inside `#[tokio::main]`, `#[instrument]` and `tokio::select!` found |
 
-tokio had 11,196 call links before cargo-atlas turned off rust-analyzer's
+tokio had 11,196 call links before cargo-xref turned off rust-analyzer's
 default `cfg(miri)`, which had hidden every `#[cfg(not(miri))]` item.
 
 ## Tests and unsafe code
@@ -199,14 +199,14 @@ including the check for changed files, which stats about 650 files.
 
 ```sh
 git clone https://github.com/BurntSushi/ripgrep && cd ripgrep && git checkout 15.1.0
-cargo atlas build                         # writes .atlas/graph.json
-python3 path/to/cargo-atlas/bench/drift_check.py .atlas/graph.json path/to/cargo-atlas/bench/expected-ripgrep-15.1.0.toml
+cargo xref build                         # writes .xref/graph.json
+python3 path/to/cargo-xref/bench/drift_check.py .xref/graph.json path/to/cargo-xref/bench/expected-ripgrep-15.1.0.toml
 uv tool install graphifyy==0.9.67         # Graphify's package name has two y's
 graphify extract . --code-only            # writes graphify-out/graph.json
-python3 path/to/cargo-atlas/bench/compare_graphify.py .
-python3 path/to/cargo-atlas/bench/precision_sample.py . 25 20260925
-python3 path/to/cargo-atlas/bench/precision_sample.py . 25 424242
-python3 path/to/cargo-atlas/bench/recall_sample.py . 150 11
+python3 path/to/cargo-xref/bench/compare_graphify.py .
+python3 path/to/cargo-xref/bench/precision_sample.py . 25 20260925
+python3 path/to/cargo-xref/bench/precision_sample.py . 25 424242
+python3 path/to/cargo-xref/bench/recall_sample.py . 150 11
 ```
 
 The two sample scripts print the lines to check; deciding whether each one is
@@ -215,12 +215,12 @@ since 2026-11-16, so a seed draws the same sites on every machine; the
 2026-09-25 sample can't be drawn again. `drift_check.py` needs Python 3.11 or
 later, for `tomllib`.
 
-Tests and unsafe code, in ripgrep or tokio after `cargo atlas build`:
+Tests and unsafe code, in ripgrep or tokio after `cargo xref build`:
 
 ```sh
-python3 path/to/cargo-atlas/bench/test_coverage.py .
-python3 path/to/cargo-atlas/bench/unsafe_coverage.py .
-python3 path/to/cargo-atlas/bench/unsafe_sample.py . 20 99 missing
-python3 path/to/cargo-atlas/bench/unsafe_sample.py . 15 7 documented
+python3 path/to/cargo-xref/bench/test_coverage.py .
+python3 path/to/cargo-xref/bench/unsafe_coverage.py .
+python3 path/to/cargo-xref/bench/unsafe_sample.py . 20 99 missing
+python3 path/to/cargo-xref/bench/unsafe_sample.py . 15 7 documented
 cargo test --workspace -- --list 2>/dev/null | grep -c ': test$'   # ripgrep: 1,168 with doc tests
 ```

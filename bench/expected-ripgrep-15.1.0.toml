@@ -1,4 +1,4 @@
-# What cargo-atlas's map of ripgrep 15.1.0 (commit af60c2d) must hold.
+# What cargo-xref's map of ripgrep 15.1.0 (commit af60c2d) must hold.
 # bench/drift_check.py compares a fresh map with this file, and
 # .github/workflows/drift.yml runs it every night.
 #

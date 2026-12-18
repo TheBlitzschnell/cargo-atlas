@@ -1,11 +1,11 @@
 """Check a fresh map against links that were checked by hand, and against its counts.
 
-    python3 -I bench/drift_check.py ripgrep/.atlas/graph.json bench/expected-ripgrep-15.1.0.toml
+    python3 -I bench/drift_check.py ripgrep/.xref/graph.json bench/expected-ripgrep-15.1.0.toml
 
 The expected file names links that must be in the map, each read against the
 code, links that must not be, and the counts the map had when they were
 checked. CI runs this every night (.github/workflows/drift.yml), so a new
-rust-analyzer can't change what cargo-atlas reports without anyone noticing.
+rust-analyzer can't change what cargo-xref reports without anyone noticing.
 Any difference exits with 1.
 """
 import json

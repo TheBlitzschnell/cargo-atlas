@@ -1,8 +1,8 @@
-"""Compare cargo-atlas's unsafe sites with a plain text search for `unsafe`.
+"""Compare cargo-xref's unsafe sites with a plain text search for `unsafe`.
 
 Usage: python3 unsafe_coverage.py WORKSPACE
 
-Reads WORKSPACE/.atlas/graph.json (run `cargo atlas build` first). Every line
+Reads WORKSPACE/.xref/graph.json (run `cargo xref build` first). Every line
 of Rust code containing the word `unsafe` outside a comment should be a site,
 except function pointer types such as `unsafe fn(u8)`, which are types, not
 code, and lines in files rust-analyzer didn't index. Prints the counts, then
@@ -18,7 +18,7 @@ import sys
 
 def main():
     root = pathlib.Path(sys.argv[1])
-    graph = json.loads((root / ".atlas" / "graph.json").read_text())
+    graph = json.loads((root / ".xref" / "graph.json").read_text())
     found = {(s["file"], s["line"]) for s in graph["unsafe_sites"]}
     indexed = {f["path"] for f in graph["files"]}
 
@@ -26,7 +26,7 @@ def main():
     missed = []
     for path in sorted(root.rglob("*.rs")):
         rel = path.relative_to(root).as_posix()
-        if rel.startswith(("target/", ".atlas/")):
+        if rel.startswith(("target/", ".xref/")):
             continue
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
             code = line.split("//")[0]

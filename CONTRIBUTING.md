@@ -14,8 +14,8 @@ cargo run -- serve --dir tests/fixtures/spike   # speaks MCP on stdin/stdout
 
 The end-to-end tests run the binary against the fixture workspaces, so they
 need `rustup component add rust-analyzer rust-src`. Set
-`CARGO_ATLAS_RUST_ANALYZER` to use a different rust-analyzer binary, or
-`CARGO_ATLAS_SKIP_RA_TESTS=1` to skip those tests.
+`CARGO_XREF_RUST_ANALYZER` to use a different rust-analyzer binary, or
+`CARGO_XREF_SKIP_RA_TESTS=1` to skip those tests.
 
 ## Rules
 
@@ -44,7 +44,7 @@ need `rustup component add rust-analyzer rust-src`. Set
 | `src/freshness.rs` | Telling whether `graph.json` still matches the files |
 | `src/query.rs` | callers, callees, impls, path, explain, search, tests, unsafe |
 | `src/report.rs` | `report.md` |
-| `src/server.rs` | `cargo atlas serve`: the MCP tools and background rebuilds |
+| `src/server.rs` | `cargo xref serve`: the MCP tools and background rebuilds |
 | `tests/spike.rs`, `tests/edge.rs`, `tests/implicit.rs` | End-to-end tests on the fixtures in `tests/fixtures`; `implicit` holds calls the code doesn't spell out and a package with several targets |
 | `tests/server.rs` | The MCP server over the real protocol, including an edit and `refresh` |
 | `tests/common/mod.rs` | Helpers shared by the end-to-end tests |

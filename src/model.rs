@@ -286,7 +286,7 @@ pub struct Stats {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Graph {
     pub format_version: u32,
-    /// Which tools produced it, e.g. `cargo-atlas 0.1.0; rust-analyzer 0.3.3057`.
+    /// Which tools produced it, e.g. `cargo-xref 0.1.0; rust-analyzer 0.3.3057`.
     pub produced_by: String,
     /// The Cargo features rust-analyzer was told to turn on.
     #[serde(default)]

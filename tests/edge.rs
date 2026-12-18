@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{atlas, atlas_error, atlas_in, built, copy_of};
+use common::{xref, xref_error, xref_in, built, copy_of};
 
 const F: &str = "edge";
 
@@ -22,14 +22,14 @@ fn both_mains_exist_and_keep_their_own_calls() {
     if !built(F) {
         return;
     }
-    let err = atlas_error(F, &["explain", "main"]);
+    let err = xref_error(F, &["explain", "main"]);
     assert!(err.contains("matches 2 items"), "{err}");
     assert!(
         err.contains("edge-app/build.rs:1") && err.contains("edge-app/src/main.rs:4"),
         "{err}"
     );
 
-    let out = atlas(F, &["callees", "edge-app/src/main.rs:4"]);
+    let out = xref(F, &["callees", "edge-app/src/main.rs:4"]);
     for callee in [
         "total_dyn",
         "helper",
@@ -41,7 +41,7 @@ fn both_mains_exist_and_keep_their_own_calls() {
             "main should call {callee}:\n{out}"
         );
     }
-    assert!(atlas(F, &["callees", "edge-app/build.rs:1"]).contains("(no calls found)"));
+    assert!(xref(F, &["callees", "edge-app/build.rs:1"]).contains("(no calls found)"));
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn a_renamed_import_still_reaches_the_original_function() {
         return;
     }
     // edge-app calls `renamed_helper`, which is `util::helper` re-exported under another name.
-    let out = atlas(F, &["callers", "helper"]);
+    let out = xref(F, &["callers", "helper"]);
     for caller in ["café_naïve", "inner", "main"] {
         assert!(
             out.contains(&format!("<- {caller} ")),
@@ -64,7 +64,7 @@ fn non_ascii_text_before_a_call_does_not_hide_it() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["callees", "café_naïve"]);
+    let out = xref(F, &["callees", "café_naïve"]);
     assert!(
         rows(&out, "-> helper ").iter().any(|r| r.contains("EXACT")),
         "{out}"
@@ -76,7 +76,7 @@ fn calls_inside_a_local_macro_are_found_and_the_macro_counts_as_a_call() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["callees", "uses_macro"]);
+    let out = xref(F, &["callees", "uses_macro"]);
     assert!(out.contains("-> deep_fn "), "{out}");
     let twice = rows(&out, "-> twice ");
     assert!(
@@ -91,12 +91,12 @@ fn trait_calls_resolve_as_far_as_the_types_allow() {
         return;
     }
     // A concrete receiver: rust-analyzer knows the impl.
-    let out = atlas(F, &["callees", "square_area"]);
+    let out = xref(F, &["callees", "square_area"]);
     assert!(out.contains("-> <Square as Area>::area "), "{out}");
     assert!(!out.contains("Circle"), "{out}");
 
     // `dyn Area` inside a closure: the trait method, plus every impl as a candidate.
-    let out = atlas(F, &["callees", "total_dyn"]);
+    let out = xref(F, &["callees", "total_dyn"]);
     assert!(
         rows(&out, "-> Area::area ")
             .iter()
@@ -117,7 +117,7 @@ fn trait_calls_resolve_as_far_as_the_types_allow() {
     }
 
     // `map(Area::area)` names the method without calling it there.
-    let out = atlas(F, &["callees", "total_generic"]);
+    let out = xref(F, &["callees", "total_generic"]);
     assert!(
         rows(&out, "-> Area::area ")
             .iter()
@@ -131,7 +131,7 @@ fn impls_include_generic_impls_but_not_blanket_impls_yet() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["impls", "Area"]);
+    let out = xref(F, &["impls", "Area"]);
     for ty in ["Square", "Circle", "Wrapper"] {
         assert!(
             out.contains(&format!("<- {ty} ")),
@@ -140,7 +140,7 @@ fn impls_include_generic_impls_but_not_blanket_impls_yet() {
     }
     // Known limitation: `impl<T: Area> Named for T` has no concrete self type,
     // so no type is linked to `Named`. If this starts failing, update the README.
-    assert!(atlas(F, &["impls", "Named"]).contains("(no impls found)"));
+    assert!(xref(F, &["impls", "Named"]).contains("(no impls found)"));
 }
 
 #[test]
@@ -148,13 +148,13 @@ fn nested_modules_recursion_and_inner_functions() {
     if !built(F) {
         return;
     }
-    assert!(atlas(F, &["callees", "calls_deep"]).contains("-> deep_fn "));
-    let out = atlas(F, &["callers", "outer_rec"]);
+    assert!(xref(F, &["callees", "calls_deep"]).contains("-> deep_fn "));
+    let out = xref(F, &["callers", "outer_rec"]);
     assert!(
         out.contains("<- outer ") && out.contains("<- outer_rec "),
         "{out}"
     );
-    let out = atlas(F, &["callees", "outer"]);
+    let out = xref(F, &["callees", "outer"]);
     assert!(
         out.contains("-> inner ") && out.contains("-> outer_rec "),
         "{out}"
@@ -166,9 +166,9 @@ fn crates_and_cross_crate_calls() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["explain", "edge-app"]);
+    let out = xref(F, &["explain", "edge-app"]);
     assert!(out.contains("depends_on edge-core"), "{out}");
-    let out = atlas(F, &["callers", "total_dyn"]);
+    let out = xref(F, &["callers", "total_dyn"]);
     assert!(
         out.contains("<- main ") && out.contains("edge-app/src/main.rs:8"),
         "{out}"
@@ -193,7 +193,7 @@ fn every_unsafe_site_is_found_with_its_comment_status() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["unsafe"]);
+    let out = xref(F, &["unsafe"]);
     assert!(
         out.starts_with(
             "Unsafe code in the workspace: 12 sites, 4 without a SAFETY comment or # Safety section"
@@ -230,7 +230,7 @@ fn unsafe_for_a_function_includes_what_its_calls_reach() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["unsafe", "first_or_zero"]);
+    let out = xref(F, &["unsafe", "first_or_zero"]);
     let (own, reached) = out.split_once("Reached through its calls").expect(&out);
     assert!(own.contains("raw.rs:22 "), "{out}");
     assert!(
@@ -246,13 +246,13 @@ fn unsafe_for_a_function_includes_what_its_calls_reach() {
         "last_unchecked is not reachable:\n{out}"
     );
 
-    let out = atlas(F, &["unsafe", "last_or_zero"]);
+    let out = xref(F, &["unsafe", "last_or_zero"]);
     assert!(
         out.contains("Reached through its calls: 2 sites, 2 without"),
         "{out}"
     );
     // Only what is missing its comment: the four sites marked "no ..." above.
-    let out = atlas(F, &["unsafe", "--missing"]);
+    let out = xref(F, &["unsafe", "--missing"]);
     assert!(
         out.starts_with("Unsafe code in the workspace: 4 sites, 4 without"),
         "{out}"
@@ -270,7 +270,7 @@ fn unsafe_for_a_type_lists_its_impls_and_methods() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["unsafe", "RawBuf"]);
+    let out = xref(F, &["unsafe", "RawBuf"]);
     assert!(out.contains(": 5 sites, 1 without"), "{out}");
     for line in [39, 41, 46, 48, 60] {
         assert!(
@@ -280,7 +280,7 @@ fn unsafe_for_a_type_lists_its_impls_and_methods() {
     }
     assert!(!out.contains("Reached through its calls"), "{out}");
 
-    let out = atlas(F, &["unsafe", "edge-core"]);
+    let out = xref(F, &["unsafe", "edge-core"]);
     assert!(out.contains(": 12 sites, 4 without"), "{out}");
 }
 
@@ -289,7 +289,7 @@ fn tests_that_reach_a_function_directly_or_through_calls() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["tests", "first_unchecked"]);
+    let out = xref(F, &["tests", "first_unchecked"]);
     let row = rows(&out, "first_of_empty_is_zero ")[0];
     assert!(
         row.contains("edge-core/src/raw.rs:79") && row.contains("via first_or_zero"),
@@ -300,21 +300,21 @@ fn tests_that_reach_a_function_directly_or_through_calls() {
         "{out}"
     );
 
-    let out = atlas(F, &["tests", "one_byte"]);
+    let out = xref(F, &["tests", "one_byte"]);
     assert!(
         rows(&out, "sum_of_one_byte ")[0].contains("direct"),
         "{out}"
     );
     // `one_byte` sits in the test module but has no #[test]: not a test.
-    assert!(!atlas(F, &["explain", "one_byte"]).contains("test:"));
-    assert!(atlas(F, &["explain", "sum_of_one_byte"]).contains("test:       yes"));
+    assert!(!xref(F, &["explain", "one_byte"]).contains("test:"));
+    assert!(xref(F, &["explain", "sum_of_one_byte"]).contains("test:       yes"));
 
-    let out = atlas(F, &["tests", "helper_local"]);
+    let out = xref(F, &["tests", "helper_local"]);
     assert!(
         out.contains("cargo test -p edge-app --bin edge-app -- --exact tests::calls_helper_local"),
         "{out}"
     );
-    assert!(atlas(F, &["tests", "helper"]).contains("(no tests reach it)"));
+    assert!(xref(F, &["tests", "helper"]).contains("(no tests reach it)"));
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn tests_in_the_tests_folder_and_through_dyn_calls() {
         return;
     }
     // total_dyn takes `&[Box<dyn Area>]`, so it may run Circle's area.
-    let out = atlas(F, &["tests", "<Circle as Area>::area"]);
+    let out = xref(F, &["tests", "<Circle as Area>::area"]);
     let row = rows(&out, "total_of_two_shapes ")[0];
     assert!(
         row.contains("edge-core/tests/shapes.rs:9")
@@ -337,7 +337,7 @@ fn tests_in_the_tests_folder_and_through_dyn_calls() {
         "{out}"
     );
 
-    let out = atlas(F, &["tests", "<Square as Area>::area"]);
+    let out = xref(F, &["tests", "<Square as Area>::area"]);
     assert!(
         rows(&out, "square_area_is_four ")[0].contains("via square_area"),
         "{out}"
@@ -350,7 +350,7 @@ fn tests_in_the_tests_folder_and_through_dyn_calls() {
     );
 
     // A trait: tests that reach its methods or any impl of them.
-    let out = atlas(F, &["tests", "Area"]);
+    let out = xref(F, &["tests", "Area"]);
     for test in ["square_area_is_four", "total_of_two_shapes"] {
         assert!(out.contains(&format!("  {test} ")), "{test}:\n{out}");
     }
@@ -361,7 +361,7 @@ fn search_finds_items_by_part_of_the_name() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["search", "area", "--kind", "trait"]);
+    let out = xref(F, &["search", "area", "--kind", "trait"]);
     assert!(out.starts_with("1 item matches `area`:"), "{out}");
     assert!(
         out.contains("edge_core::shapes::Area") && out.contains("edge-core/src/shapes.rs:1"),
@@ -369,7 +369,7 @@ fn search_finds_items_by_part_of_the_name() {
     );
 
     // Exact names come before longer ones.
-    let out = atlas(F, &["search", "area"]);
+    let out = xref(F, &["search", "area"]);
     let first = out.lines().nth(1).unwrap_or("");
     let position = |needle: &str| {
         out.lines()
@@ -382,8 +382,8 @@ fn search_finds_items_by_part_of_the_name() {
         "{out}"
     );
 
-    assert!(atlas(F, &["search", "nothing_like_this"]).contains("Nothing matches"));
-    assert!(atlas_error(F, &["search", "x", "--kind", "bogus"]).contains("unknown kind"));
+    assert!(xref(F, &["search", "nothing_like_this"]).contains("Nothing matches"));
+    assert!(xref_error(F, &["search", "x", "--kind", "bogus"]).contains("unknown kind"));
 }
 
 #[test]
@@ -392,15 +392,15 @@ fn items_can_be_named_without_generics_or_the_trait() {
         return;
     }
     // `<Wrapper<T> as Area>::area`, written the short way.
-    let out = atlas(F, &["callees", "Wrapper::area"]);
+    let out = xref(F, &["callees", "Wrapper::area"]);
     assert!(
         out.starts_with("<Wrapper<T> as Area>::area  (edge-core/src/shapes.rs:39)"),
         "{out}"
     );
     // `Square::area` is only the trait impl; there is no inherent one.
-    assert!(atlas(F, &["callers", "Square::area"]).contains("<- square_area "));
+    assert!(xref(F, &["callers", "Square::area"]).contains("<- square_area "));
     // Several impls have `area`: the short form lists them.
-    let err = atlas_error(F, &["callers", "area"]);
+    let err = xref_error(F, &["callers", "area"]);
     assert!(err.contains("matches 4 items"), "{err}");
 }
 
@@ -410,7 +410,7 @@ fn a_path_through_a_re_export_offers_the_items_with_that_name() {
         return;
     }
     // lib.rs has `pub use shapes::Area;`, so users may write `edge_core::Area`.
-    let err = atlas_error(F, &["impls", "edge_core::Area"]);
+    let err = xref_error(F, &["impls", "edge_core::Area"]);
     assert!(
         err.contains("Items named `Area`")
             && err.contains("edge_core::shapes::Area  (edge-core/src/shapes.rs:1)"),
@@ -424,9 +424,9 @@ fn code_that_rust_analyzer_would_hide_under_miri_is_in_the_graph() {
         return;
     }
     // `#[cfg(not(miri))]`: gone if rust-analyzer's default `cfg(miri)` were on.
-    assert!(atlas(F, &["callees", "not_under_miri"]).contains("-> helper "));
+    assert!(xref(F, &["callees", "not_under_miri"]).contains("-> helper "));
     // `#[cfg(feature = "extra")]`: not a default feature.
-    assert!(atlas_error(F, &["explain", "only_with_extra"]).contains("nothing named"));
+    assert!(xref_error(F, &["explain", "only_with_extra"]).contains("nothing named"));
 }
 
 #[test]
@@ -435,14 +435,14 @@ fn a_feature_turned_on_at_build_time_brings_its_code_in() {
         return;
     }
     let dir = copy_of(F, "edge-with-extra");
-    let summary = atlas_in(&dir, &["build", "--features", "extra"]);
+    let summary = xref_in(&dir, &["build", "--features", "extra"]);
     assert!(
         summary
             .trim_end()
             .ends_with("with default features plus extra"),
         "{summary}"
     );
-    let out = atlas_in(&dir, &["callees", "only_with_extra"]);
+    let out = xref_in(&dir, &["callees", "only_with_extra"]);
     assert!(out.contains("-> outer "), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }

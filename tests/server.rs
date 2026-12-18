@@ -1,4 +1,4 @@
-//! End-to-end tests of `cargo atlas serve` over the real protocol. Each test
+//! End-to-end tests of `cargo xref serve` over the real protocol. Each test
 //! starts the binary as a child process and talks MCP to it on stdin and
 //! stdout, the way Claude Code does.
 
@@ -12,12 +12,12 @@ use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
 
-use common::{atlas, built, copy_of, fixture};
+use common::{xref, built, copy_of, fixture};
 
 type Client = RunningService<RoleClient, ()>;
 
 async fn connect(dir: &Path) -> Client {
-    let command = tokio::process::Command::new(env!("CARGO_BIN_EXE_cargo-atlas")).configure(|c| {
+    let command = tokio::process::Command::new(env!("CARGO_BIN_EXE_cargo-xref")).configure(|c| {
         c.arg("serve").arg("--dir").arg(dir);
     });
     let transport = TokioChildProcess::new(command).expect("the server should start");
@@ -59,7 +59,7 @@ async fn the_server_names_itself_and_lists_its_tools() {
         .expect("the handshake returns server info");
     assert_eq!(
         info.server_info.as_ref().map(|i| i.name.as_str()),
-        Some("cargo-atlas")
+        Some("cargo-xref")
     );
     assert!(
         info.instructions
@@ -162,7 +162,7 @@ async fn tool_answers_match_the_command_line_word_for_word() {
             &edge
         };
         let from_server = answer(client, tool, arguments).await;
-        let from_cli = atlas(fixture_name, &cli_args);
+        let from_cli = xref(fixture_name, &cli_args);
         assert_eq!(from_server, from_cli, "{tool} {cli_args:?}");
     }
     spike.cancel().await.ok();
@@ -204,7 +204,7 @@ async fn an_edit_is_noticed_and_refresh_brings_the_graph_up_to_date() {
 
     // No graph yet: the first call builds one and waits for it.
     let before = answer(&client, "callers", json!({"item": "JsonReader::parse"})).await;
-    assert!(dir.join(".atlas/graph.json").is_file());
+    assert!(dir.join(".xref/graph.json").is_file());
     assert!(!before.contains("Note:"), "{before}");
     assert!(!before.contains("parse_twice"), "{before}");
 
@@ -225,7 +225,7 @@ async fn an_edit_is_noticed_and_refresh_brings_the_graph_up_to_date() {
     // `refresh` waits for the rebuild; afterwards the new caller is there.
     let refreshed = answer(&client, "refresh", json!({})).await;
     assert!(
-        refreshed.starts_with("Wrote .atlas/graph.json") || refreshed.starts_with("A rebuild"),
+        refreshed.starts_with("Wrote .xref/graph.json") || refreshed.starts_with("A rebuild"),
         "{refreshed}"
     );
     let after = answer(&client, "callers", json!({"item": "JsonReader::parse"})).await;
@@ -238,7 +238,7 @@ async fn an_edit_is_noticed_and_refresh_brings_the_graph_up_to_date() {
 #[tokio::test]
 async fn a_folder_that_is_not_a_cargo_workspace_gets_an_error_not_a_crash() {
     // Not under target/: Cargo would find this repo's own Cargo.toml above it.
-    let dir = std::env::temp_dir().join(format!("cargo-atlas-plain-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("cargo-xref-plain-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let client = connect(&dir).await;
     let (text, failed) = call(&client, "callers", json!({"item": "main"})).await;

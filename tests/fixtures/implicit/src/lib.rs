@@ -1,4 +1,4 @@
-//! Calls the code doesn't spell out, for cargo-atlas's tests.
+//! Calls the code doesn't spell out, for cargo-xref's tests.
 
 pub mod config;
 pub mod domain;

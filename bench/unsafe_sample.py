@@ -17,7 +17,7 @@ import sys
 def main():
     root = pathlib.Path(sys.argv[1])
     count, seed, which = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-    graph = json.loads((root / ".atlas" / "graph.json").read_text())
+    graph = json.loads((root / ".xref" / "graph.json").read_text())
     want_documented = which == "documented"
     pool = [
         s
