@@ -3,6 +3,11 @@
 One entry per decision: the date, what was decided, why, and what was rejected.
 Newest first.
 
+## 2026-12-18: `tests` lists the tests reached only through a trait apart
+- Measured on ripgrep (`bench/LSP.md`): of the tests `tests` reached through calls alone, 424 of 580 ran the function (73%); of those it reached only through a call on a trait, 423 of 1,712 (25%). One list mixed them, so an agent couldn't run the likely ones first.
+- Now: the first list and its command hold the tests reached along calls and references alone. A second list, "Only through a call on a trait, which may run another impl instead", has its own command. For `<NoIgnoreDot as Flag>::update`, all 104 tests are in the second list.
+- Rejected: dropping the second list, which holds half of the tests that run such functions (423 of 847). Ranking tests by a score: no score we could explain in a line.
+
 ## 2026-12-18: Renamed to cargo-xref
 - Why: the crates.io name `cargo-atlas` was registered on 2026-11-19 by another project, `github.com/flowerornament/atlas`, a Rust code-navigation tool whose binary is also `cargo-atlas`. `cargo install cargo-atlas` installs that tool, so this one couldn't be published under its name, and keeping the name would send people to the wrong tool.
 - Now: the crate, binary and command are `cargo-xref` (`cargo xref callers X`), the graph is in `.xref/`, the environment variables are `CARGO_XREF_*`, and the repository is `github.com/TheBlitzschnell/cargo-xref`. The entries below keep the old name.

@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{xref, xref_error, xref_in, built, copy_of};
+use common::{built, copy_of, xref, xref_error, xref_in};
 
 const F: &str = "edge";
 
@@ -333,19 +333,35 @@ fn tests_in_the_tests_folder_and_through_dyn_calls() {
     );
     assert!(!out.contains("square_area_is_four"), "{out}");
     assert!(
+        out.contains("  (none without a call through a trait)"),
+        "{out}"
+    );
+    assert!(
         out.contains("cargo test -p edge-core --test shapes -- --exact total_of_two_shapes"),
         "{out}"
     );
 
+    // One test calls Square's area by name, the other only through `dyn Area`:
+    // two lists, each with its own command.
     let out = xref(F, &["tests", "<Square as Area>::area"]);
     assert!(
         rows(&out, "square_area_is_four ")[0].contains("via square_area"),
         "{out}"
     );
+    let (calls, trait_only) = out
+        .split_once(
+            "\nOnly through a call on a trait, which may run another impl instead (1 test):\n",
+        )
+        .unwrap_or_else(|| panic!("no second list:\n{out}"));
     assert!(
-        out.contains(
-            "cargo test -p edge-core --test shapes -- --exact square_area_is_four total_of_two_shapes"
-        ),
+        calls.contains("cargo test -p edge-core --test shapes -- --exact square_area_is_four\n"),
+        "{out}"
+    );
+    assert!(
+        trait_only.contains("total_of_two_shapes ")
+            && trait_only.contains(
+                "Run these too:\n  cargo test -p edge-core --test shapes -- --exact total_of_two_shapes"
+            ),
         "{out}"
     );
 

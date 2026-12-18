@@ -12,7 +12,7 @@ use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
 
-use common::{xref, built, copy_of, fixture};
+use common::{built, copy_of, fixture, xref};
 
 type Client = RunningService<RoleClient, ()>;
 
