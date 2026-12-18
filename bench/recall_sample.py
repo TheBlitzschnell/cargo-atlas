@@ -13,7 +13,7 @@ import re
 import sys
 
 repo, n, seed = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-g = json.load(open(f"{repo}/.atlas/graph.json"))
+g = json.load(open(f"{repo}/.xref/graph.json"))
 N = {x["id"]: x for x in g["nodes"]}
 callable_kinds = {"function", "method", "trait_method"}
 last = lambda name: re.split(r"::", name)[-1]
@@ -34,7 +34,7 @@ sites = []
 # Sorted, so the same seed draws the same sites on every machine: the order in
 # which a file system lists a folder differs between ext4, APFS and NTFS.
 for root, dirs, files in os.walk(repo):
-    dirs[:] = sorted(d for d in dirs if d not in ("target", ".atlas", ".git", "graphify-out"))
+    dirs[:] = sorted(d for d in dirs if d not in ("target", ".xref", ".git", "graphify-out"))
     for f in sorted(files):
         if not f.endswith(".rs"):
             continue

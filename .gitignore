@@ -1,4 +1,4 @@
 /target
 /tests/fixtures/*/target
-/tests/fixtures/*/.atlas
+/tests/fixtures/*/.xref
 .DS_Store

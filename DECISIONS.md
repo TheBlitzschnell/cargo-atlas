@@ -3,6 +3,11 @@
 One entry per decision: the date, what was decided, why, and what was rejected.
 Newest first.
 
+## 2026-12-18: Renamed to cargo-xref
+- Why: the crates.io name `cargo-atlas` was registered on 2026-11-19 by another project, `github.com/flowerornament/atlas`, a Rust code-navigation tool whose binary is also `cargo-atlas`. `cargo install cargo-atlas` installs that tool, so this one couldn't be published under its name, and keeping the name would send people to the wrong tool.
+- Now: the crate, binary and command are `cargo-xref` (`cargo xref callers X`), the graph is in `.xref/`, the environment variables are `CARGO_XREF_*`, and the repository is `github.com/TheBlitzschnell/cargo-xref`. The entries below keep the old name.
+- Rejected: keeping the name and installing from GitHub only, since a crates.io search would still find the other tool; another crate name with a `cargo-atlas` binary, since two packages would install the same binary; `cargo-callmap` and `cargo-cartograph`, which are longer to type.
+
 ## 2026-11-25: Reading rust-analyzer's symbols with the target first
 - What changed: from its 2026-10-19 release (pull request #23173), rust-analyzer starts each symbol with the Cargo target its item is in, `lib/` or `bin/rg/`, so that items of a package's lib and bin can't share a symbol. cargo-atlas read that prefix as modules. Every path gained `lib::` or `bin::rg::`, so `tests` printed `cargo test -- --exact lib::dir::tests::...`, which runs no test; each target's root module became a module node (19 on ripgrep). No call, impl or test changed. The nightly check failed on those 19 items, the 10 links that held them, and the ids of two traits from outside, but it didn't check paths.
 - Now: the builder tells the spelling from the index (a root module named `crate/` means the old one) and reads modules after the target. With rust-analyzer before and after the change, the graph is the same apart from ids, which stay rust-analyzer's symbols. `drift_check.py` compares ids from outside the workspace without the target and checks four paths. The nightly jobs also run the test suite with their rust-analyzer; with the new one, 8 fixture tests failed before this fix.

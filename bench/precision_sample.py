@@ -8,7 +8,7 @@ import random
 import sys
 
 repo, n, seed = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-g = json.load(open(f"{repo}/.atlas/graph.json"))
+g = json.load(open(f"{repo}/.xref/graph.json"))
 N = {x["id"]: x for x in g["nodes"]}
 # Resolved calls only: a SYNTAX call (written in a macro body, matched by path)
 # is a different kind of claim and would need a sample of its own.

@@ -1,4 +1,4 @@
-# cargo-atlas
+# cargo-xref
 
 A map of a Rust workspace that is as accurate as the compiler, built for AI
 coding assistants such as Claude Code. Ask "who calls this?", "what implements
@@ -14,13 +14,13 @@ Tools that match function names guess. Two structs can both have a `parse()`,
 and a name alone doesn't say which one `r.parse()` calls. rust-analyzer works
 out the type of `r`, so it knows.
 
-In the test fixture (`tests/fixtures/spike`), cargo-atlas links all 7 calls to
+In the test fixture (`tests/fixtures/spike`), cargo-xref links all 7 calls to
 the exact function; Graphify, which matches names, links none of them. On
 ripgrep 15.1.0:
 
 - 50 random call links, checked by reading the code: 50 correct. With no error in 50, at least 94% of links are right, at 95% confidence.
 - 150 random call sites taken from the source text: 73 of the 74 calls into a workspace function were found, so recall is at least 93%, at 95% confidence. The miss is a method call in a `macro_rules!` body. The sample holds calls written as `name(...)`; calls Rust makes without naming them, such as `drop`, are outside it (see Limits).
-- cargo-atlas finds 5,947 function-to-function call links, Graphify 2,809, and 39% of Graphify's comparable links point at a different function than rust-analyzer resolved.
+- cargo-xref finds 5,947 function-to-function call links, Graphify 2,809, and 39% of Graphify's comparable links point at a different function than rust-analyzer resolved.
 
 Details and how to reproduce: [`bench/README.md`](bench/README.md). A CI job
 checks the ripgrep map against links read by hand every night, with the
@@ -52,21 +52,21 @@ cargo install --path .          # from a clone; a crates.io release comes later
 
 `rust-src` matters: without the standard library's source, rust-analyzer can't
 expand macros like `println!` or infer std types, and calls hidden there go
-missing. `cargo atlas build` warns if it's absent.
+missing. `cargo xref build` warns if it's absent.
 
 ## Use
 
 ```sh
-cargo atlas build                     # index the workspace into .atlas/graph.json
-cargo atlas callers JsonReader::parse # who calls it
-cargo atlas callees run               # what it calls
-cargo atlas impls Loader              # types implementing a trait (or a type's traits)
-cargo atlas path main CsvReader::parse # how main reaches it, call by call
-cargo atlas explain run               # kind, location, signature, every link
-cargo atlas search parse              # items whose name or path contains "parse"
-cargo atlas tests JsonReader::parse   # tests that reach it, and the command that runs them
-cargo atlas unsafe --missing          # unsafe code without its SAFETY comment
-cargo atlas report                    # summary in .atlas/report.md
+cargo xref build                     # index the workspace into .xref/graph.json
+cargo xref callers JsonReader::parse # who calls it
+cargo xref callees run               # what it calls
+cargo xref impls Loader              # types implementing a trait (or a type's traits)
+cargo xref path main CsvReader::parse # how main reaches it, call by call
+cargo xref explain run               # kind, location, signature, every link
+cargo xref search parse              # items whose name or path contains "parse"
+cargo xref tests JsonReader::parse   # tests that reach it, and the command that runs them
+cargo xref unsafe --missing          # unsafe code without its SAFETY comment
+cargo xref report                    # summary in .xref/report.md
 ```
 
 An item can be named three ways: `parse`, a path such as `JsonReader::parse`
@@ -78,7 +78,7 @@ trait impl can be written `Square::area` for `<Square as Area>::area`.
 Output on the fixture:
 
 ```
-$ cargo atlas callees run
+$ cargo xref callees run
 run  (src/main.rs:9)
   -> Loader::load                  src/main.rs:10  EXACT
   -> <CsvReader as Loader>::load   src/main.rs:10  CANDIDATE  (through the trait)
@@ -93,7 +93,7 @@ function calls the same thing several times, every line is listed, such as
 `path` follows calls, including the impls behind a trait call:
 
 ```
-$ cargo atlas path main CsvReader::parse
+$ cargo xref path main CsvReader::parse
 Shortest chain of calls from main to CsvReader::parse: 3 link(s)
   main
     --calls--> run   src/main.rs:17
@@ -108,7 +108,7 @@ round, does `path` fall back to any kind of link, and it says so.
 A name that matches several items lists them:
 
 ```
-$ cargo atlas callers parse
+$ cargo xref callers parse
 error: `parse` matches 2 items. Pick one by its full path or its location (for example `src/csv_reader.rs:10`):
   spike::csv_reader::CsvReader::parse  (src/csv_reader.rs:10)
   spike::json_reader::JsonReader::parse  (src/json_reader.rs:10)
@@ -121,18 +121,18 @@ file where Cargo finds targets on its own (`tests/`, `src/bin/`, `examples/`,
 
 ## Use it from Claude Code
 
-`cargo atlas serve` answers the same questions as MCP tools on stdin and
+`cargo xref serve` answers the same questions as MCP tools on stdin and
 stdout. Register it once:
 
 ```sh
-claude mcp add --transport stdio cargo-atlas -- cargo-atlas serve
+claude mcp add --transport stdio cargo-xref -- cargo-xref serve
 ```
 
 Add `--scope user` to have it in every project. In a folder that isn't a Cargo
 workspace, the tools say so and do nothing else. `--scope project` writes it
 to the repository's `.mcp.json`, which Claude Code's cloud sessions also
 start, where language server plugins don't run; the cloud environment then
-needs cargo-atlas and rust-analyzer installed (not tried yet).
+needs cargo-xref and rust-analyzer installed (not tried yet).
 
 Use it next to the rust-analyzer-lsp plugin, not instead of it: see
 [`bench/LSP.md`](bench/LSP.md) for what each answers better.
@@ -141,7 +141,7 @@ The tools are `callers`, `callees`, `impls`, `path`, `explain`, `search`,
 `tests`, `unsafe_code` and `refresh`. Each returns the same text as the
 command line. The server:
 
-- does nothing until the first call, then loads `.atlas/graph.json`, or
+- does nothing until the first call, then loads `.xref/graph.json`, or
   builds it if there is none (4 s for the edge fixture, 40 s for tokio);
 - answers in 2 to 4 ms on tokio after that, including the check below;
 - checks before every answer whether an indexed file or `Cargo.toml` changed
@@ -163,12 +163,12 @@ error, since the next step is to pick one.
 
 ## Tests and unsafe code
 
-`cargo atlas tests ITEM` walks the links backwards from ITEM to every function
+`cargo xref tests ITEM` walks the links backwards from ITEM to every function
 marked `#[test]`, `#[tokio::test]`, `#[rstest]` and the like, and prints a
 `cargo test` command that runs only those tests:
 
 ```
-$ cargo atlas tests first_unchecked
+$ cargo xref tests first_unchecked
 Tests that reach first_unchecked  (edge-core/src/raw.rs:8)
   first_of_empty_is_zero  edge-core/src/raw.rs:79  via first_or_zero
 
@@ -191,7 +191,7 @@ methods and every impl of them. Rust calls some methods without naming them:
 loop, `fmt` in a format string. No call in the code reaches those, so for
 such a method `tests` says so and lists the tests that use its type instead.
 
-`cargo atlas unsafe` lists every `unsafe` block, fn, impl and trait, and
+`cargo xref unsafe` lists every `unsafe` block, fn, impl and trait, and
 whether each explains itself the way clippy expects: a `// SAFETY:` comment
 above a block or impl, a `# Safety` section in the docs of an unsafe fn or
 trait. A `Safety:` line or a `# Safety` heading in a comment counts too, and an
@@ -200,7 +200,7 @@ lists the unsafe code inside it, and for a function also the unsafe code its
 calls reach:
 
 ```
-$ cargo atlas unsafe first_or_zero
+$ cargo xref unsafe first_or_zero
 Unsafe code in first_or_zero  (edge-core/src/raw.rs:18): 1 site, 0 without a SAFETY comment or # Safety section
   edge-core/src/raw.rs:22  block  in first_or_zero  SAFETY comment
 
@@ -231,7 +231,7 @@ Three sources feed one graph:
 
 rust-analyzer gets three settings. It turns on `cfg(miri)` by default, which
 removes every item marked `#[cfg(not(miri))]` (40 of tokio's 153 test files),
-so cargo-atlas turns it off. Features follow Cargo: the default ones, or
+so cargo-xref turns it off. Features follow Cargo: the default ones, or
 `--features a,b` and `--all-features` on `build` and `serve`. And the `cargo
 check` it runs for build scripts and proc macros goes to
 `target/rust-analyzer`, so a rebuild in the background never holds the lock on
@@ -293,9 +293,9 @@ cargo test        # needs rust-analyzer and rust-src, like the tool itself
 
 The end-to-end tests build three fixture workspaces in `tests/fixtures` and
 compare the answers with ones written by reading the code. `tests/server.rs`
-starts `cargo atlas serve` and talks MCP to it, as Claude Code does, including
+starts `cargo xref serve` and talks MCP to it, as Claude Code does, including
 an edit followed by `refresh`. Without rust-analyzer the tests fail with
-install instructions; set `CARGO_ATLAS_SKIP_RA_TESTS=1` to skip them on
+install instructions; set `CARGO_XREF_SKIP_RA_TESTS=1` to skip them on
 purpose, and they say that they checked nothing. CI runs fmt, clippy and the
 tests on every push, and the ripgrep check (`.github/workflows/drift.yml`)
 every night.

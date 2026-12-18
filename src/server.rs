@@ -1,4 +1,4 @@
-//! `cargo atlas serve`: the questions as MCP tools, over stdin and stdout.
+//! `cargo xref serve`: the questions as MCP tools, over stdin and stdout.
 //!
 //! An AI assistant such as Claude Code starts this process and calls its
 //! tools. Each answer is the text the command line prints for the same
@@ -30,7 +30,7 @@ use serde::Deserialize;
 
 use crate::cargo_meta::{self, Workspace};
 use crate::model::Features;
-use crate::query::{Ambiguous, Atlas};
+use crate::query::{Ambiguous, Xref};
 use crate::{freshness, pipeline};
 
 /// Answers longer than this are cut. Claude Code warns when a tool returns
@@ -39,7 +39,7 @@ const MAX_ANSWER_CHARS: usize = 24_000;
 
 /// Shown to the assistant when it connects.
 const INSTRUCTIONS: &str = "\
-cargo-atlas answers questions about the structure of this Rust workspace from rust-analyzer's \
+cargo-xref answers questions about the structure of this Rust workspace from rust-analyzer's \
 resolved index: who calls a function, what it calls, which types implement a trait, how two \
 items connect, which tests reach a function, and where unsafe code is. Prefer these tools to \
 grep for such questions: grep finds every method named `parse`, while these tools know which \
@@ -66,7 +66,7 @@ pub fn run(dir: &Path, features: Option<Features>) -> Result<()> {
         .build()
         .context("starting the async runtime")?;
     let result = runtime.block_on(async {
-        let service = AtlasServer::new(dir.to_path_buf(), features)
+        let service = XrefServer::new(dir.to_path_buf(), features)
             .serve(rmcp::transport::stdio())
             .await
             .context("starting the MCP server")?;
@@ -125,7 +125,7 @@ struct UnsafeArgs {
 }
 
 #[derive(Clone)]
-pub struct AtlasServer {
+pub struct XrefServer {
     shared: Arc<Shared>,
     tool_router: ToolRouter<Self>,
 }
@@ -143,7 +143,7 @@ struct Shared {
 struct State {
     /// Read with `cargo metadata` on first use.
     workspace: Option<Workspace>,
-    atlas: Option<Arc<Atlas>>,
+    xref: Option<Arc<Xref>>,
     /// graph.json's modification time when this server last loaded or wrote it.
     graph_mtime: Option<SystemTime>,
     /// A background rebuild is running.
@@ -158,9 +158,9 @@ struct State {
 }
 
 #[tool_router]
-impl AtlasServer {
+impl XrefServer {
     fn new(dir: PathBuf, features: Option<Features>) -> Self {
-        AtlasServer {
+        XrefServer {
             shared: Arc::new(Shared {
                 dir,
                 features,
@@ -179,7 +179,7 @@ impl AtlasServer {
         annotations(read_only_hint = true)
     )]
     async fn callers(&self, Parameters(ItemArgs { item }): Parameters<ItemArgs>) -> CallToolResult {
-        self.answer(move |atlas| atlas.callers(&item)).await
+        self.answer(move |xref| xref.callers(&item)).await
     }
 
     #[tool(
@@ -188,7 +188,7 @@ impl AtlasServer {
         annotations(read_only_hint = true)
     )]
     async fn callees(&self, Parameters(ItemArgs { item }): Parameters<ItemArgs>) -> CallToolResult {
-        self.answer(move |atlas| atlas.callees(&item)).await
+        self.answer(move |xref| xref.callees(&item)).await
     }
 
     #[tool(
@@ -197,7 +197,7 @@ impl AtlasServer {
         annotations(read_only_hint = true)
     )]
     async fn impls(&self, Parameters(ItemArgs { item }): Parameters<ItemArgs>) -> CallToolResult {
-        self.answer(move |atlas| atlas.impls(&item)).await
+        self.answer(move |xref| xref.impls(&item)).await
     }
 
     #[tool(
@@ -213,7 +213,7 @@ impl AtlasServer {
         &self,
         Parameters(PathArgs { from, to }): Parameters<PathArgs>,
     ) -> CallToolResult {
-        self.answer(move |atlas| atlas.path(&from, &to)).await
+        self.answer(move |xref| xref.path(&from, &to)).await
     }
 
     #[tool(
@@ -222,7 +222,7 @@ impl AtlasServer {
         annotations(read_only_hint = true)
     )]
     async fn explain(&self, Parameters(ItemArgs { item }): Parameters<ItemArgs>) -> CallToolResult {
-        self.answer(move |atlas| atlas.explain(&item)).await
+        self.answer(move |xref| xref.explain(&item)).await
     }
 
     #[tool(
@@ -234,7 +234,7 @@ impl AtlasServer {
         &self,
         Parameters(SearchArgs { text, kind }): Parameters<SearchArgs>,
     ) -> CallToolResult {
-        self.answer(move |atlas| atlas.search(&text, kind.as_deref()))
+        self.answer(move |xref| xref.search(&text, kind.as_deref()))
             .await
     }
 
@@ -245,7 +245,7 @@ impl AtlasServer {
         annotations(read_only_hint = true)
     )]
     async fn tests(&self, Parameters(ItemArgs { item }): Parameters<ItemArgs>) -> CallToolResult {
-        self.answer(move |atlas| atlas.tests(&item)).await
+        self.answer(move |xref| xref.tests(&item)).await
     }
 
     #[tool(
@@ -260,7 +260,7 @@ impl AtlasServer {
         Parameters(UnsafeArgs { item, missing_only }): Parameters<UnsafeArgs>,
     ) -> CallToolResult {
         let missing_only = missing_only.unwrap_or(false);
-        self.answer(move |atlas| atlas.unsafe_code(item.as_deref(), missing_only))
+        self.answer(move |xref| xref.unsafe_code(item.as_deref(), missing_only))
             .await
     }
 
@@ -284,18 +284,18 @@ impl AtlasServer {
 
 // The router is built once, in `new`, and kept in the struct.
 #[tool_handler(router = self.tool_router)]
-impl ServerHandler for AtlasServer {
+impl ServerHandler for XrefServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
-                "cargo-atlas",
+                "cargo-xref",
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(INSTRUCTIONS)
     }
 }
 
-impl AtlasServer {
+impl XrefServer {
     fn state(&self) -> MutexGuard<'_, State> {
         // A panic while the lock was held leaves plain data behind; keep using it.
         self.shared
@@ -307,14 +307,14 @@ impl AtlasServer {
     /// Answers a question from the current graph. Errors become error
     /// results the assistant can read, except "several items match", which
     /// is an ordinary answer: the next step is to pick one from the list.
-    async fn answer(&self, question: impl FnOnce(&Atlas) -> Result<String>) -> CallToolResult {
-        let (atlas, note) = match self.current_graph().await {
+    async fn answer(&self, question: impl FnOnce(&Xref) -> Result<String>) -> CallToolResult {
+        let (xref, note) = match self.current_graph().await {
             Ok(found) => found,
             Err(error) => {
                 return CallToolResult::error(vec![ContentBlock::text(format!("{error:#}"))]);
             }
         };
-        let (text, failed) = match question(&atlas) {
+        let (text, failed) = match question(&xref) {
             Ok(text) => (text, false),
             Err(error) if error.is::<Ambiguous>() => (error.to_string(), false),
             Err(error) => (format!("{error:#}"), true),
@@ -332,20 +332,20 @@ impl AtlasServer {
 
     /// The graph to answer from, and a note to put before the answer when
     /// files changed since it was built.
-    async fn current_graph(&self) -> Result<(Arc<Atlas>, Option<String>)> {
+    async fn current_graph(&self) -> Result<(Arc<Xref>, Option<String>)> {
         let workspace = self.workspace()?;
         self.load_on_first_use(&workspace).await?;
         self.reload_if_rebuilt_elsewhere(&workspace);
-        let atlas = self.state().atlas.clone().context("no graph loaded")?;
+        let xref = self.state().xref.clone().context("no graph loaded")?;
         let changes = {
-            let graph = atlas.graph();
+            let graph = xref.graph();
             freshness::changed(&workspace.root, &graph.files, &graph.discovered)
         };
         if changes.is_empty() {
-            return Ok((atlas, None));
+            return Ok((xref, None));
         }
         self.start_rebuild(&workspace);
-        Ok((atlas, Some(self.stale_note(&changes))))
+        Ok((xref, Some(self.stale_note(&changes))))
     }
 
     fn workspace(&self) -> Result<Workspace> {
@@ -365,19 +365,19 @@ impl AtlasServer {
     /// Loads graph.json, or builds it if it is missing or in an old format.
     /// The first call waits for this; the calls after it don't.
     async fn load_on_first_use(&self, workspace: &Workspace) -> Result<()> {
-        if self.state().atlas.is_some() {
+        if self.state().xref.is_some() {
             return Ok(());
         }
         let _building = self.shared.build_lock.lock().await;
-        if self.state().atlas.is_some() {
+        if self.state().xref.is_some() {
             // Another call loaded it while this one waited for the lock.
             return Ok(());
         }
         let path = pipeline::graph_path(workspace);
-        match Atlas::load(&path) {
-            Ok(atlas) if self.wants(&atlas) => {
+        match Xref::load(&path) {
+            Ok(xref) if self.wants(&xref) => {
                 let mut state = self.state();
-                state.atlas = Some(Arc::new(atlas));
+                state.xref = Some(Arc::new(xref));
                 state.graph_mtime = modified(&path);
                 Ok(())
             }
@@ -388,27 +388,27 @@ impl AtlasServer {
     }
 
     /// False for a graph built with other features than the ones given to `serve`.
-    fn wants(&self, atlas: &Atlas) -> bool {
+    fn wants(&self, xref: &Xref) -> bool {
         self.shared
             .features
             .as_ref()
-            .is_none_or(|f| *f == atlas.graph().features)
+            .is_none_or(|f| *f == xref.graph().features)
     }
 
     /// Switches to graph.json if something else wrote it since this server
-    /// last read it, such as `cargo atlas build` in a terminal.
+    /// last read it, such as `cargo xref build` in a terminal.
     fn reload_if_rebuilt_elsewhere(&self, workspace: &Workspace) {
         let path = pipeline::graph_path(workspace);
         let on_disk = modified(&path);
         if on_disk.is_none() || on_disk == self.state().graph_mtime {
             return;
         }
-        let loaded = Atlas::load(&path).ok().filter(|atlas| self.wants(atlas));
+        let loaded = Xref::load(&path).ok().filter(|xref| self.wants(xref));
         let mut state = self.state();
         // Remember this version even if it wasn't used, so it isn't read again on every call.
         state.graph_mtime = on_disk;
-        if let Some(atlas) = loaded {
-            state.atlas = Some(Arc::new(atlas));
+        if let Some(xref) = loaded {
+            state.xref = Some(Arc::new(xref));
         }
     }
 
@@ -445,15 +445,15 @@ impl AtlasServer {
         let _building = self.shared.build_lock.lock().await;
         let finished_meanwhile = self.state().builds > builds_before;
         // Cloned first, so the lock isn't held while the files are checked.
-        let current = self.state().atlas.clone();
-        let current = current.filter(|atlas| {
-            let graph = atlas.graph();
+        let current = self.state().xref.clone();
+        let current = current.filter(|xref| {
+            let graph = xref.graph();
             freshness::changed(&workspace.root, &graph.files, &graph.discovered).is_empty()
         });
-        if let (true, Some(atlas)) = (finished_meanwhile, current) {
+        if let (true, Some(xref)) = (finished_meanwhile, current) {
             return Ok(format!(
                 "A rebuild finished while this call waited, and it matches the files: {} items.",
-                atlas.graph().nodes.len()
+                xref.graph().nodes.len()
             ));
         }
         self.build_now(workspace).await
@@ -464,7 +464,7 @@ impl AtlasServer {
     async fn build_now(&self, workspace: Workspace) -> Result<String> {
         let path = pipeline::graph_path(&workspace);
         let features = self.shared.features.clone().unwrap_or_else(|| {
-            let current = self.state().atlas.clone();
+            let current = self.state().xref.clone();
             current
                 .map(|a| a.graph().features.clone())
                 .unwrap_or_default()
@@ -478,7 +478,7 @@ impl AtlasServer {
         }
         let mut state = self.state();
         state.last_build_seconds = Some(built.seconds);
-        state.atlas = Some(Arc::new(Atlas::new(built.graph)));
+        state.xref = Some(Arc::new(Xref::new(built.graph)));
         state.graph_mtime = modified(&path);
         state.last_error = None;
         state.builds += 1;

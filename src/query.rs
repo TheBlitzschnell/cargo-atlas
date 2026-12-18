@@ -17,7 +17,7 @@ use crate::model::{
 use crate::symbols::{strip_generics, without_trait};
 
 /// The graph plus lookup tables for fast queries.
-pub struct Atlas {
+pub struct Xref {
     graph: Graph,
     by_id: HashMap<String, usize>,
     /// Edge positions in `graph.edges`, by the node they leave / arrive at.
@@ -52,7 +52,7 @@ impl std::fmt::Display for Ambiguous {
 
 impl std::error::Error for Ambiguous {}
 
-impl Atlas {
+impl Xref {
     pub fn new(graph: Graph) -> Self {
         let by_id = graph
             .nodes
@@ -72,7 +72,7 @@ impl Atlas {
                 file_targets.entry(file.clone()).or_default().push(i);
             }
         }
-        Atlas {
+        Xref {
             graph,
             by_id,
             outgoing,
@@ -84,7 +84,7 @@ impl Atlas {
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| {
             format!(
-                "no graph at {}; run `cargo atlas build` first",
+                "no graph at {}; run `cargo xref build` first",
                 path.display()
             )
         })?;
@@ -92,12 +92,12 @@ impl Atlas {
         if graph.format_version != FORMAT_VERSION {
             bail!(
                 "{} is in an older format ({} instead of {FORMAT_VERSION}); \
-                 run `cargo atlas build` to rebuild it",
+                 run `cargo xref build` to rebuild it",
                 path.display(),
                 graph.format_version
             );
         }
-        Ok(Atlas::new(graph))
+        Ok(Xref::new(graph))
     }
 
     pub fn graph(&self) -> &Graph {
@@ -144,7 +144,7 @@ impl Atlas {
         }
     }
 
-    /// Every node `query` may mean, as [`Atlas::find`] reads it. An error
+    /// Every node `query` may mean, as [`Xref::find`] reads it. An error
     /// when there is none.
     fn candidates(&self, query: &str) -> Result<Vec<&Node>> {
         let nodes = &self.graph.nodes;
@@ -256,7 +256,7 @@ impl Atlas {
         if !is_used_by_name(node.kind) {
             bail!(
                 "`{}` is a {}; `{command}` works on functions, methods, macros and constants. \
-                 `cargo atlas explain {}` lists everything linked to it.",
+                 `cargo xref explain {}` lists everything linked to it.",
                 node.name,
                 kind_name(node.kind),
                 node.name
@@ -475,7 +475,7 @@ impl Atlas {
         None
     }
 
-    /// Where a chain from [`Atlas::call_chain`] starts: a method, when it
+    /// Where a chain from [`Xref::call_chain`] starts: a method, when it
     /// started from a type, or `goal` itself for a chain of no links.
     fn chain_start<'a>(&'a self, hops: &[usize], goal: &'a Node) -> &'a str {
         hops.first()
@@ -1262,7 +1262,7 @@ impl Atlas {
         if candidates > CANDIDATE_LIMIT {
             let _ = writeln!(
                 out,
-                "  ... and {} more possible impls (CANDIDATE); `cargo atlas impls <Trait>` lists them all",
+                "  ... and {} more possible impls (CANDIDATE); `cargo xref impls <Trait>` lists them all",
                 candidates - CANDIDATE_LIMIT
             );
         }
@@ -1270,7 +1270,7 @@ impl Atlas {
     }
 }
 
-/// Which way [`Atlas::walk`] follows links.
+/// Which way [`Xref::walk`] follows links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
     /// From `from` to `to`: from a function to what it calls.
@@ -1554,8 +1554,8 @@ mod tests {
         }
     }
 
-    fn atlas(nodes: Vec<Node>, edges: Vec<Edge>, targets: Vec<Target>) -> Atlas {
-        Atlas::new(Graph {
+    fn xref(nodes: Vec<Node>, edges: Vec<Edge>, targets: Vec<Target>) -> Xref {
+        Xref::new(Graph {
             format_version: FORMAT_VERSION,
             nodes,
             edges,
@@ -1566,7 +1566,7 @@ mod tests {
 
     /// The spike fixture's shape: `main` names `CsvReader` and calls `run`,
     /// which calls `Loader::load` on a `dyn Loader`.
-    fn spike() -> Atlas {
+    fn spike() -> Xref {
         use Confidence::*;
         use EdgeKind::*;
         let nodes = vec![
@@ -1619,7 +1619,7 @@ mod tests {
             link("Csv", "csv_load", Contains, Exact, ("src/loader.rs", 9)),
             link("describe", "Csv", UsesType, Exact, ("src/main.rs", 21)),
         ];
-        atlas(nodes, edges, Vec::new())
+        xref(nodes, edges, Vec::new())
     }
 
     #[test]
@@ -1692,7 +1692,7 @@ mod tests {
             link("text", "core-write", Implements, Exact, ("src/w.rs", 9)),
             link("bytes", "io-write", Implements, Exact, ("src/w.rs", 18)),
         ];
-        let a = atlas(nodes, edges, Vec::new());
+        let a = xref(nodes, edges, Vec::new());
 
         let debug = a.impls("Debug").unwrap();
         assert!(
@@ -1723,7 +1723,7 @@ mod tests {
         assert!(same_file("src/main.rs", "/home/me/app/src/main.rs"));
         assert!(!same_file("src/domain.rs", "main.rs"));
 
-        let a = atlas(
+        let a = xref(
             vec![node(
                 "d",
                 "on_line_four",
@@ -1767,7 +1767,7 @@ mod tests {
             target("api", TargetKind::Test, &["tests/api.rs"]),
             target("build-script-build", TargetKind::BuildScript, &["build.rs"]),
         ];
-        let a = atlas(nodes, edges, targets);
+        let a = xref(nodes, edges, targets);
         let out = a.tests("f").unwrap();
         let run = out.split_once("Run them:\n").unwrap().1;
         assert!(
@@ -1793,7 +1793,7 @@ mod tests {
             Confidence::Exact,
             ("src/lost.rs", 4),
         )];
-        let a = atlas(nodes, edges, Vec::new());
+        let a = xref(nodes, edges, Vec::new());
         assert!(
             a.tests("f")
                 .unwrap()
@@ -1857,7 +1857,7 @@ mod tests {
             link("make", "guard", UsesType, Exact, ("src/lib.rs", 3)),
             link("t", "make", Calls, Exact, ("src/lib.rs", 11)),
         ];
-        let a = atlas(nodes, edges, Vec::new());
+        let a = xref(nodes, edges, Vec::new());
         assert!(
             a.tests("Guard::area")
                 .unwrap()

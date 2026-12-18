@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{atlas, atlas_error, built};
+use common::{xref, xref_error, built};
 
 const F: &str = "spike";
 
@@ -23,7 +23,7 @@ fn all_seven_calls_are_found() {
         ("<JsonReader as Loader>::load", "JsonReader::parse"),
     ];
     for (caller, callee) in expected {
-        let out = atlas(F, &["callees", caller]);
+        let out = xref(F, &["callees", caller]);
         assert!(
             out.contains(&format!("-> {callee} ")),
             "{caller} should call {callee}:\n{out}"
@@ -32,7 +32,7 @@ fn all_seven_calls_are_found() {
 
     // `run(&c)` sits inside `println!`. rust-analyzer only sees it when it can
     // expand println!, which needs the standard library's source (rust-src).
-    let out = atlas(F, &["callers", "run"]);
+    let out = xref(F, &["callers", "run"]);
     assert!(
         out.contains("<- main "),
         "main -> run is missing. Is the rust-src component installed? \
@@ -45,7 +45,7 @@ fn the_two_parse_methods_are_never_mixed_up() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["callers", "JsonReader::parse"]);
+    let out = xref(F, &["callers", "JsonReader::parse"]);
     assert!(out.contains("<- main "), "{out}");
     assert!(out.contains("<- <JsonReader as Loader>::load "), "{out}");
     assert!(
@@ -59,7 +59,7 @@ fn a_dyn_call_links_the_trait_method_and_lists_the_candidates() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["callees", "run"]);
+    let out = xref(F, &["callees", "run"]);
     let line_with = |needle: &str| {
         out.lines()
             .find(|l| l.contains(needle))
@@ -82,13 +82,13 @@ fn trait_impls_and_derives_are_attached_to_the_structs() {
     if !built(F) {
         return;
     }
-    let out = atlas(F, &["impls", "Loader"]);
+    let out = xref(F, &["impls", "Loader"]);
     assert!(
         out.contains("CsvReader") && out.contains("JsonReader"),
         "{out}"
     );
 
-    let out = atlas(F, &["impls", "CsvReader"]);
+    let out = xref(F, &["impls", "CsvReader"]);
     for expected in ["Loader", "Debug", "Clone"] {
         assert!(
             out.contains(expected),
@@ -102,7 +102,7 @@ fn ambiguous_names_list_the_choices_with_locations() {
     if !built(F) {
         return;
     }
-    let err = atlas_error(F, &["callers", "parse"]);
+    let err = xref_error(F, &["callers", "parse"]);
     assert!(err.contains("matches 2 items"), "{err}");
     assert!(
         err.contains("spike::csv_reader::CsvReader::parse  (src/csv_reader.rs:10)"),
@@ -119,15 +119,15 @@ fn a_location_or_a_crate_path_picks_one_item() {
     if !built(F) {
         return;
     }
-    let by_location = atlas(F, &["callers", "src/json_reader.rs:10"]);
-    let by_path = atlas(F, &["callers", "spike::json_reader::JsonReader::parse"]);
+    let by_location = xref(F, &["callers", "src/json_reader.rs:10"]);
+    let by_path = xref(F, &["callers", "spike::json_reader::JsonReader::parse"]);
     assert!(
         by_location.starts_with("JsonReader::parse  (src/json_reader.rs:10)"),
         "{by_location}"
     );
     assert_eq!(by_location, by_path);
     assert!(
-        atlas_error(F, &["callers", "src/json_reader.rs:11"]).contains("nothing is defined at")
+        xref_error(F, &["callers", "src/json_reader.rs:11"]).contains("nothing is defined at")
     );
 }
 
@@ -138,7 +138,7 @@ fn path_from_main_follows_the_calls() {
     }
     // main -> run -> (dyn Loader) <CsvReader as Loader>::load -> CsvReader::parse.
     // main also names CsvReader, which contains parse: shorter, but not a call.
-    let out = atlas(F, &["path", "main", "CsvReader::parse"]);
+    let out = xref(F, &["path", "main", "CsvReader::parse"]);
     let lines: Vec<&str> = out.lines().map(str::trim).collect();
     assert_eq!(
         lines,
@@ -158,9 +158,9 @@ fn callers_of_a_struct_points_to_explain() {
     if !built(F) {
         return;
     }
-    let err = atlas_error(F, &["callers", "CsvReader"]);
+    let err = xref_error(F, &["callers", "CsvReader"]);
     assert!(
-        err.contains("is a struct") && err.contains("cargo atlas explain CsvReader"),
+        err.contains("is a struct") && err.contains("cargo xref explain CsvReader"),
         "{err}"
     );
 }

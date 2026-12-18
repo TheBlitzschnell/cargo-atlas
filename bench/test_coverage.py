@@ -1,14 +1,14 @@
-"""Compare the functions cargo-atlas marks as tests with a text search for `#[test]`.
+"""Compare the functions cargo-xref marks as tests with a text search for `#[test]`.
 
 Usage: python3 test_coverage.py WORKSPACE
 
-Reads WORKSPACE/.atlas/graph.json. For each `#[test]` line, finds the function
+Reads WORKSPACE/.xref/graph.json. For each `#[test]` line, finds the function
 it marks and checks that the graph has it as a test. A miss falls in one of:
 
 - inside a `macro_rules!` body, where the name is a placeholder like `$name`;
 - behind a cfg on the test itself, such as `#[cfg(windows)]`;
 - not in the index at all, usually a module behind a feature;
-- a node that exists but isn't marked: a cargo-atlas bug.
+- a node that exists but isn't marked: a cargo-xref bug.
 """
 
 import collections
@@ -20,7 +20,7 @@ import sys
 
 def main():
     root = pathlib.Path(sys.argv[1])
-    graph = json.loads((root / ".atlas" / "graph.json").read_text())
+    graph = json.loads((root / ".xref" / "graph.json").read_text())
     nodes = {(n["file"], n["line"]) for n in graph["nodes"] if n.get("file")}
     tests = {(n["file"], n["line"]) for n in graph["nodes"] if n.get("test")}
 
@@ -28,7 +28,7 @@ def main():
     examples = {}
     for path in sorted(root.rglob("*.rs")):
         rel = path.relative_to(root).as_posix()
-        if rel.startswith(("target/", ".atlas/")):
+        if rel.startswith(("target/", ".xref/")):
             continue
         lines = path.read_text(errors="replace").splitlines()
         for index, line in enumerate(lines):

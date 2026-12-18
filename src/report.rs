@@ -11,7 +11,7 @@ const TOP: usize = 10;
 
 pub fn markdown(graph: &Graph) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# cargo-atlas report\n");
+    let _ = writeln!(out, "# cargo-xref report\n");
     let _ = writeln!(
         out,
         "Produced by {}, with {}.\n",
@@ -95,12 +95,12 @@ pub fn markdown(graph: &Graph) -> String {
     let _ = writeln!(
         out,
         "- Test functions (marked `#[test]` or similar): {tests}. \
-         `cargo atlas tests ITEM` lists the ones that reach an item."
+         `cargo xref tests ITEM` lists the ones that reach an item."
     );
     let _ = writeln!(
         out,
         "- Unsafe code: {} sites, {undocumented} without a `// SAFETY:` comment or \
-         `# Safety` section. `cargo atlas unsafe` lists them.",
+         `# Safety` section. `cargo xref unsafe` lists them.",
         graph.unsafe_sites.len()
     );
 

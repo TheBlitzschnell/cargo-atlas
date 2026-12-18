@@ -4,7 +4,7 @@
 //! known answers. They need rust-analyzer and the standard library's source
 //! (`rustup component add rust-analyzer rust-src`). Without them the tests
 //! fail with a clear message instead of passing without checking anything;
-//! set `CARGO_ATLAS_SKIP_RA_TESTS=1` to skip them on purpose.
+//! set `CARGO_XREF_SKIP_RA_TESTS=1` to skip them on purpose.
 
 // Each test file uses a different subset of these helpers.
 #![allow(dead_code)]
@@ -20,19 +20,19 @@ pub fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Runs `cargo-atlas <args> --dir <fixture>`.
+/// Runs `cargo-xref <args> --dir <fixture>`.
 pub fn run(fixture_name: &str, args: &[&str]) -> Output {
     run_in(&fixture(fixture_name), args)
 }
 
-/// Runs `cargo-atlas <args> --dir <dir>`.
+/// Runs `cargo-xref <args> --dir <dir>`.
 pub fn run_in(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_cargo-atlas"))
+    Command::new(env!("CARGO_BIN_EXE_cargo-xref"))
         .args(args)
         .arg("--dir")
         .arg(dir)
         .output()
-        .expect("cargo-atlas should start")
+        .expect("cargo-xref should start")
 }
 
 /// Copies a fixture's sources into a fresh folder under the target
@@ -43,7 +43,7 @@ pub fn copy_of(fixture_name: &str, copy_name: &str) -> PathBuf {
         for entry in std::fs::read_dir(from).unwrap() {
             let entry = entry.unwrap();
             let name = entry.file_name();
-            if name == "target" || name == ".atlas" {
+            if name == "target" || name == ".xref" {
                 continue;
             }
             if entry.file_type().unwrap().is_dir() {
@@ -60,30 +60,30 @@ pub fn copy_of(fixture_name: &str, copy_name: &str) -> PathBuf {
 }
 
 /// Runs a command that must succeed and returns what it printed.
-pub fn atlas(fixture_name: &str, args: &[&str]) -> String {
+pub fn xref(fixture_name: &str, args: &[&str]) -> String {
     succeeded(run(fixture_name, args), args)
 }
 
-/// Like [`atlas`], in any folder.
-pub fn atlas_in(dir: &Path, args: &[&str]) -> String {
+/// Like [`xref`], in any folder.
+pub fn xref_in(dir: &Path, args: &[&str]) -> String {
     succeeded(run_in(dir, args), args)
 }
 
 fn succeeded(output: Output, args: &[&str]) -> String {
     assert!(
         output.status.success(),
-        "cargo-atlas {args:?} failed:\n{}",
+        "cargo-xref {args:?} failed:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("output should be UTF-8")
 }
 
 /// Runs a command that must fail and returns its error message.
-pub fn atlas_error(fixture_name: &str, args: &[&str]) -> String {
+pub fn xref_error(fixture_name: &str, args: &[&str]) -> String {
     let output = run(fixture_name, args);
     assert!(
         !output.status.success(),
-        "cargo-atlas {args:?} should have failed"
+        "cargo-xref {args:?} should have failed"
     );
     String::from_utf8_lossy(&output.stderr).to_string()
 }
@@ -96,7 +96,7 @@ fn say_tests_are_skipped() {
     SAID.get_or_init(|| {
         let _ = writeln!(
             std::io::stderr(),
-            "warning: CARGO_ATLAS_SKIP_RA_TESTS is set, so the end-to-end tests in this \
+            "warning: CARGO_XREF_SKIP_RA_TESTS is set, so the end-to-end tests in this \
              binary pass without checking anything"
         );
     });
@@ -104,7 +104,7 @@ fn say_tests_are_skipped() {
 
 fn rust_analyzer_available() -> bool {
     let binary =
-        std::env::var_os("CARGO_ATLAS_RUST_ANALYZER").unwrap_or_else(|| "rust-analyzer".into());
+        std::env::var_os("CARGO_XREF_RUST_ANALYZER").unwrap_or_else(|| "rust-analyzer".into());
     Command::new(binary)
         .arg("--version")
         .output()
@@ -115,21 +115,21 @@ fn rust_analyzer_available() -> bool {
 /// tests are skipped on purpose; panics when rust-analyzer is simply missing.
 pub fn built(fixture_name: &str) -> bool {
     static BUILT: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
-    if std::env::var_os("CARGO_ATLAS_SKIP_RA_TESTS").is_some() {
+    if std::env::var_os("CARGO_XREF_SKIP_RA_TESTS").is_some() {
         say_tests_are_skipped();
         return false;
     }
     assert!(
         rust_analyzer_available(),
         "rust-analyzer not found. Install it with `rustup component add rust-analyzer rust-src`, \
-         point CARGO_ATLAS_RUST_ANALYZER at a binary, or set CARGO_ATLAS_SKIP_RA_TESTS=1 to skip"
+         point CARGO_XREF_RUST_ANALYZER at a binary, or set CARGO_XREF_SKIP_RA_TESTS=1 to skip"
     );
     let mut done = BUILT
         .get_or_init(|| Mutex::new(Vec::new()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !done.iter().any(|f| f == fixture_name) {
-        atlas(fixture_name, &["build"]);
+        xref(fixture_name, &["build"]);
         done.push(fixture_name.to_string());
     }
     true

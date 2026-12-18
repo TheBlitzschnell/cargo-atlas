@@ -1,5 +1,5 @@
 //! The whole `build` step: run rust-analyzer, turn its index into a graph,
-//! stamp the files it read, and save `.atlas/graph.json`.
+//! stamp the files it read, and save `.xref/graph.json`.
 //!
 //! The command line and the MCP server both build through [`run`].
 
@@ -14,7 +14,7 @@ use crate::{builder, freshness, rust_analyzer};
 
 /// Where a workspace's graph is saved.
 pub fn graph_path(workspace: &Workspace) -> PathBuf {
-    workspace.root.join(".atlas").join("graph.json")
+    workspace.root.join(".xref").join("graph.json")
 }
 
 /// A finished build.
@@ -26,7 +26,7 @@ pub struct Built {
 }
 
 impl Built {
-    /// `Wrote .atlas/graph.json: 51 items (5 tests), 120 links (30 calls), 12 unsafe sites
+    /// `Wrote .xref/graph.json: 51 items (5 tests), 120 links (30 calls), 12 unsafe sites
     /// in 8.1s`, plus the features when they aren't the default ones.
     pub fn summary(&self) -> String {
         let g = &self.graph;
@@ -38,7 +38,7 @@ impl Built {
             format!(" with {}", g.features.describe())
         };
         format!(
-            "Wrote .atlas/graph.json: {} items ({tests} tests), {} links ({calls} calls), \
+            "Wrote .xref/graph.json: {} items ({tests} tests), {} links ({calls} calls), \
              {} unsafe sites in {:.1}s{features}",
             g.nodes.len(),
             g.edges.len(),
@@ -48,7 +48,7 @@ impl Built {
     }
 }
 
-/// Indexes the workspace with the given Cargo features and writes `.atlas/graph.json`.
+/// Indexes the workspace with the given Cargo features and writes `.xref/graph.json`.
 pub fn run(workspace: &Workspace, features: &Features) -> Result<Built> {
     let started = Instant::now();
     let started_at = SystemTime::now();
@@ -58,10 +58,10 @@ pub fn run(workspace: &Workspace, features: &Features) -> Result<Built> {
     let manifest_paths = manifests(workspace);
     let manifest_refs: Vec<&str> = manifest_paths.iter().map(String::as_str).collect();
     let discovered = freshness::discover(&workspace.root, &manifest_refs);
-    let atlas_dir = workspace.root.join(".atlas");
-    std::fs::create_dir_all(&atlas_dir).context("creating .atlas")?;
+    let xref_dir = workspace.root.join(".xref");
+    std::fs::create_dir_all(&xref_dir).context("creating .xref")?;
     // A `*` .gitignore inside keeps the whole folder out of git without touching the repo's own.
-    std::fs::write(atlas_dir.join(".gitignore"), "*\n").context("writing .atlas/.gitignore")?;
+    std::fs::write(xref_dir.join(".gitignore"), "*\n").context("writing .xref/.gitignore")?;
 
     let mut warnings = Vec::new();
     let std_sources = rust_analyzer::std_sources_available(&workspace.root);
@@ -73,11 +73,11 @@ pub fn run(workspace: &Workspace, features: &Features) -> Result<Built> {
         );
     }
 
-    let index_path = atlas_dir.join("index.scip");
+    let index_path = xref_dir.join("index.scip");
     rust_analyzer::write_index(&workspace.root, &index_path, features)?;
     let index = rust_analyzer::read_index(&index_path)?;
 
-    let produced_by = format!("cargo-atlas {}; {ra_version}", env!("CARGO_PKG_VERSION"));
+    let produced_by = format!("cargo-xref {}; {ra_version}", env!("CARGO_PKG_VERSION"));
     let mut graph = builder::build_graph(&index, workspace, produced_by);
     graph.stats.std_sources_found = std_sources;
     graph.features = features.clone();

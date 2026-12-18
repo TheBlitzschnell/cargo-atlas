@@ -1,4 +1,4 @@
-"""List the links that differ between two cargo-atlas maps of the same workspace.
+"""List the links that differ between two cargo-xref maps of the same workspace.
 
     python3 -I bench/diff_graphs.py before/graph.json after/graph.json [limit]
 

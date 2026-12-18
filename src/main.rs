@@ -1,9 +1,9 @@
-//! cargo-atlas: a compiler-accurate map of a Rust workspace for AI coding assistants.
+//! cargo-xref: a compiler-accurate map of a Rust workspace for AI coding assistants.
 //!
-//! `cargo atlas build` asks rust-analyzer to resolve every name in the
+//! `cargo xref build` asks rust-analyzer to resolve every name in the
 //! workspace, turns the result into a graph, and saves it as
-//! `.atlas/graph.json`. The other commands answer questions from that file,
-//! and `cargo atlas serve` answers the same questions as MCP tools.
+//! `.xref/graph.json`. The other commands answer questions from that file,
+//! and `cargo xref serve` answers the same questions as MCP tools.
 
 mod builder;
 mod cargo_meta;
@@ -26,12 +26,12 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
 use crate::model::Features;
-use crate::query::Atlas;
+use crate::query::Xref;
 
 #[derive(Parser)]
 #[command(
-    name = "cargo atlas",
-    bin_name = "cargo atlas",
+    name = "cargo xref",
+    bin_name = "cargo xref",
     version,
     about = "A compiler-accurate map of a Rust workspace, for AI coding assistants",
     after_help = "An ITEM is a name (`parse`), a path (`JsonReader::parse`, optionally \
@@ -48,20 +48,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Index the workspace with rust-analyzer and write .atlas/graph.json.
+    /// Index the workspace with rust-analyzer and write .xref/graph.json.
     Build {
         #[command(flatten)]
         features: FeatureArgs,
     },
-    // The questions, answered from .atlas/graph.json.
+    // The questions, answered from .xref/graph.json.
     #[command(flatten)]
     Query(Query),
     /// Answer the same questions as MCP tools, for AI assistants.
     ///
-    /// Speaks MCP on stdin and stdout, answering from .atlas/graph.json and
+    /// Speaks MCP on stdin and stdout, answering from .xref/graph.json and
     /// rebuilding it when files change. To use it from Claude Code:
     ///
-    ///     claude mcp add --transport stdio cargo-atlas -- cargo-atlas serve
+    ///     claude mcp add --transport stdio cargo-xref -- cargo-xref serve
     ///
     /// Rebuilds keep the features of the graph they replace, unless
     /// --features or --all-features is given here.
@@ -125,15 +125,15 @@ enum Query {
         #[arg(long)]
         missing: bool,
     },
-    /// Write .atlas/report.md and print it.
+    /// Write .xref/report.md and print it.
     Report,
 }
 
 fn main() -> ExitCode {
-    // Cargo runs `cargo atlas build` as `cargo-atlas atlas build`. Drop the extra
-    // word so the same parser works for both `cargo atlas` and `cargo-atlas`.
+    // Cargo runs `cargo xref build` as `cargo-xref xref build`. Drop the extra
+    // word so the same parser works for both `cargo xref` and `cargo-xref`.
     let mut args: Vec<OsString> = std::env::args_os().collect();
-    if args.get(1).is_some_and(|a| a == "atlas") {
+    if args.get(1).is_some_and(|a| a == "xref") {
         args.remove(1);
     }
     match run(Cli::parse_from(args)) {
@@ -179,28 +179,28 @@ fn build(dir: &Path, features: &Features) -> Result<String> {
 
 fn answer(dir: &Path, query: Query) -> Result<String> {
     let workspace = cargo_meta::load(dir)?;
-    let atlas = Atlas::load(&pipeline::graph_path(&workspace))?;
+    let xref = Xref::load(&pipeline::graph_path(&workspace))?;
     // The answer comes from the last build; say so if the code moved on since.
-    let graph = atlas.graph();
+    let graph = xref.graph();
     let changes = freshness::changed(&workspace.root, &graph.files, &graph.discovered);
     if !changes.is_empty() {
         eprintln!(
-            "note: {} since the last build. Run `cargo atlas build` to update the graph.",
+            "note: {} since the last build. Run `cargo xref build` to update the graph.",
             changes.describe()
         );
     }
     match query {
-        Query::Callers { item } => atlas.callers(&item),
-        Query::Callees { item } => atlas.callees(&item),
-        Query::Impls { item } => atlas.impls(&item),
-        Query::Path { from, to } => atlas.path(&from, &to),
-        Query::Explain { item } => atlas.explain(&item),
-        Query::Search { text, kind } => atlas.search(&text, kind.as_deref()),
-        Query::Tests { item } => atlas.tests(&item),
-        Query::Unsafe { item, missing } => atlas.unsafe_code(item.as_deref(), missing),
+        Query::Callers { item } => xref.callers(&item),
+        Query::Callees { item } => xref.callees(&item),
+        Query::Impls { item } => xref.impls(&item),
+        Query::Path { from, to } => xref.path(&from, &to),
+        Query::Explain { item } => xref.explain(&item),
+        Query::Search { text, kind } => xref.search(&text, kind.as_deref()),
+        Query::Tests { item } => xref.tests(&item),
+        Query::Unsafe { item, missing } => xref.unsafe_code(item.as_deref(), missing),
         Query::Report => {
-            let text = report::markdown(atlas.graph());
-            let path = workspace.root.join(".atlas").join("report.md");
+            let text = report::markdown(xref.graph());
+            let path = workspace.root.join(".xref").join("report.md");
             std::fs::write(path, &text).context("writing report.md")?;
             Ok(text)
         }

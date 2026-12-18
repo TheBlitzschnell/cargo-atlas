@@ -2,7 +2,7 @@
 # read against the code (bench/expected-ripgrep-15.1.0.toml).
 #
 # Two jobs. One uses the rust-analyzer release those links were checked with,
-# so if it fails, cargo-atlas changed. The other uses the latest release, so if
+# so if it fails, cargo-xref changed. The other uses the latest release, so if
 # only it fails, rust-analyzer changed what it reports. Both also run the test
 # suite with their rust-analyzer: its fixtures check paths and test commands,
 # which the map check covers only in part. Both keep their graph;
@@ -42,7 +42,7 @@ jobs:
           repository: BurntSushi/ripgrep
           ref: "15.1.0"
           path: ripgrep
-      - name: Build cargo-atlas
+      - name: Build cargo-xref
         run: cargo build --release --locked
       - name: Install Rust ${{ matrix.rust }} with the standard library's source
         run: rustup toolchain install ${{ matrix.rust }} --profile minimal --component rust-src
@@ -58,15 +58,15 @@ jobs:
             | gunzip > "$RUNNER_TEMP/ra/rust-analyzer"
           chmod +x "$RUNNER_TEMP/ra/rust-analyzer"
           "$RUNNER_TEMP/ra/rust-analyzer" --version
-          echo "CARGO_ATLAS_RUST_ANALYZER=$RUNNER_TEMP/ra/rust-analyzer" >> "$GITHUB_ENV"
+          echo "CARGO_XREF_RUST_ANALYZER=$RUNNER_TEMP/ra/rust-analyzer" >> "$GITHUB_ENV"
       - name: Map ripgrep
-        # Without this, rustup would take the toolchain from cargo-atlas's
+        # Without this, rustup would take the toolchain from cargo-xref's
         # rust-toolchain.toml, one folder up.
         env:
           RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
-        run: target/release/cargo-atlas build --dir ripgrep
+        run: target/release/cargo-xref build --dir ripgrep
       - name: Check the map
-        run: python3 -I bench/drift_check.py ripgrep/.atlas/graph.json bench/expected-ripgrep-15.1.0.toml
+        run: python3 -I bench/drift_check.py ripgrep/.xref/graph.json bench/expected-ripgrep-15.1.0.toml
       - name: Run the tests with this rust-analyzer
         if: ${{ !cancelled() }}
         run: cargo test --locked
@@ -75,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: graph-ra-${{ matrix.ra }}
-          path: ripgrep/.atlas/graph.json
+          path: ripgrep/.xref/graph.json
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30

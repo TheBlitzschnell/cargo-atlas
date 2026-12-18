@@ -1,4 +1,4 @@
-"""Smoke comparison: Graphify's call links vs cargo-atlas's, matched by (file, line).
+"""Smoke comparison: Graphify's call links vs cargo-xref's, matched by (file, line).
 
 The sample scripts next to this one check links against the code. This one only
 measures how often the two tools agree, treating rust-analyzer's resolution as
@@ -10,17 +10,17 @@ import re
 import sys
 
 repo = sys.argv[1]
-atlas = json.load(open(f"{repo}/.atlas/graph.json"))
+xref = json.load(open(f"{repo}/.xref/graph.json"))
 graphify = json.load(open(f"{repo}/graphify-out/graph.json"))
 
-# --- cargo-atlas: call links as ((file, line), (file, line)) -----------------
-a_loc = {n["id"]: (n["file"], n["line"]) for n in atlas["nodes"] if n.get("file")}
+# --- cargo-xref: call links as ((file, line), (file, line)) -----------------
+a_loc = {n["id"]: (n["file"], n["line"]) for n in xref["nodes"] if n.get("file")}
 # Only function-to-function links are comparable: Graphify has no macro calls.
-a_callable = {n["id"] for n in atlas["nodes"] if n["kind"] in ("function", "method", "trait_method")}
-a_name = {n["id"]: n["name"] for n in atlas["nodes"]}
+a_callable = {n["id"] for n in xref["nodes"] if n["kind"] in ("function", "method", "trait_method")}
+a_name = {n["id"]: n["name"] for n in xref["nodes"]}
 a_calls = set()      # EXACT calls
 a_any = set()        # calls or may_call (a candidate impl counts as agreement)
-for e in atlas["edges"]:
+for e in xref["edges"]:
     # Function to function, resolved: not a static's initializer or a macro body's
     # SYNTAX link, which Graphify has no counterpart for.
     if (e["kind"] in ("calls", "may_call") and e["confidence"] != "SYNTAX"
@@ -29,7 +29,7 @@ for e in atlas["edges"]:
         a_any.add(pair)
         if e["kind"] == "calls":
             a_calls.add(pair)
-atlas_callables = {a_loc[n["id"]] for n in atlas["nodes"]
+xref_callables = {a_loc[n["id"]] for n in xref["nodes"]
                    if n["kind"] in ("function", "method", "trait_method") and n.get("file")}
 
 # --- Graphify: call links -----------------------------------------------------
@@ -55,10 +55,10 @@ g_set = {(s, t) for s, t, _ in g_calls}
 agree = g_set & a_any
 # Graphify links whose target is a function rust-analyzer knows, from a caller it knows,
 # but which rust-analyzer resolved differently: likely wrong targets.
-comparable = {(s, t) for s, t in g_set if s in atlas_callables and t in atlas_callables}
+comparable = {(s, t) for s, t in g_set if s in xref_callables and t in xref_callables}
 disagree = comparable - a_any
 
-print(f"cargo-atlas: {len(a_calls)} call links (EXACT), {len(a_any - a_calls)} extra candidate links")
+print(f"cargo-xref: {len(a_calls)} call links (EXACT), {len(a_any - a_calls)} extra candidate links")
 print(f"Graphify:    {len(g_set)} call links "
       f"({collections.Counter(c for _, _, c in g_calls)})")
 print(f"Graphify links that rust-analyzer confirms:      {len(agree)} / {len(g_set)}"
