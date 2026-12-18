@@ -19,8 +19,9 @@ If the cargo-xref MCP tools are available (`callers`, `callees`, `impls`,
 server builds the graph on the first call.
 
 Otherwise run the same questions in the workspace as `cargo xref COMMAND`.
-Run `cargo xref build` once first (10 seconds to a minute), and again when an
-answer says files changed since the last build.
+Run `cargo xref build` once first (a few seconds for a small workspace, up to
+a minute for a large one), and again when an answer says files changed since
+the last build.
 
 | Question | Tool or command |
 | --- | --- |
