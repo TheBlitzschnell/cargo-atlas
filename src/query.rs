@@ -33,8 +33,14 @@ const EXPLAIN_LIMIT: usize = 25;
 /// Show at most this many CANDIDATE links in `callers` and `callees`.
 const CANDIDATE_LIMIT: usize = 8;
 
-/// Show at most this many rows in `search`, `tests` and `unsafe`.
+/// Show at most this many rows in `search` and `unsafe`, and per list in `tests`.
 const LIST_LIMIT: usize = 50;
+
+/// Links a call runs along when the code names what it calls.
+const CALL_LINKS: [EdgeKind; 2] = [EdgeKind::Calls, EdgeKind::References];
+
+/// The same, plus calls on a trait that may run one of its impls.
+const ANY_CALL_LINKS: [EdgeKind; 3] = [EdgeKind::Calls, EdgeKind::MayCall, EdgeKind::References];
 
 /// A name that matches several items. The message lists them.
 ///
@@ -712,11 +718,14 @@ impl Xref {
     }
 
     /// The tests that reach an item through calls, and the `cargo test`
-    /// commands that run only them.
+    /// commands that run only them, in two lists.
     ///
-    /// Walks `calls`, `may_call` and `references` links backwards from the
-    /// item, as far as they go. For a type it starts from the type's methods;
-    /// for a trait, from the trait's methods and every impl of them.
+    /// Walks `calls` and `references` links backwards from the item, as far
+    /// as they go: those tests come first. Then the same walk with `may_call`
+    /// links too: the tests it adds reach the item only through a call on a
+    /// trait, which may run another impl instead, so most of them don't run
+    /// it. For a type it starts from the type's methods; for a trait, from
+    /// the trait's methods and every impl of them.
     ///
     /// Rust calls some methods without naming them: `drop`, `from` behind
     /// `?`, `next` in a `for` loop, `fmt` in a format string. For a method
@@ -731,18 +740,16 @@ impl Xref {
                 kind_name(target.kind)
             );
         }
-        let kinds = [EdgeKind::Calls, EdgeKind::MayCall, EdgeKind::References];
-        let mut walk = self.walk(&self.starts_for(target), Direction::Backward, &kinds);
-        let mut tests = self.tests_in(&walk, target);
-        let mut implicit = None;
-        // A let chain (Rust 2024): both conditions must hold, and the second binds names.
-        if tests.is_empty()
-            && let Some((trait_name, owner)) = self.implicit_impl(target)
-        {
-            walk = self.walk(&self.users_of(owner), Direction::Backward, &kinds);
-            tests = self.tests_in(&walk, target);
-            implicit = Some((trait_name, owner));
-        }
+        let starts = self.starts_for(target);
+        let by_calls = self.walk(&starts, Direction::Backward, &CALL_LINKS);
+        let by_any = self.walk(&starts, Direction::Backward, &ANY_CALL_LINKS);
+        let direct = self.tests_in(&by_calls, target);
+        let reached: HashSet<&str> = direct.iter().map(|t| t.id.as_str()).collect();
+        let through_trait: Vec<&Node> = self
+            .tests_in(&by_any, target)
+            .into_iter()
+            .filter(|t| !reached.contains(t.id.as_str()))
+            .collect();
 
         let mut out = String::new();
         let _ = writeln!(
@@ -754,27 +761,67 @@ impl Xref {
         if target.test {
             let _ = writeln!(out, "  ({} is a test itself.)", target.name);
         }
-        if let Some((trait_name, owner)) = implicit {
-            let _ = writeln!(
-                out,
-                "  No call to it appears in the code. {}",
-                implicit_explanation(trait_name)
-            );
-            if tests.is_empty() {
-                let _ = writeln!(out, "  (no tests use {} either)", owner.name);
-                return Ok(out);
+        if direct.is_empty() && through_trait.is_empty() {
+            // A let chain (Rust 2024): the condition binds the names it needs.
+            if let Some((trait_name, owner)) = self.implicit_impl(target) {
+                let walk = self.walk(&self.users_of(owner), Direction::Backward, &ANY_CALL_LINKS);
+                let users = self.tests_in(&walk, target);
+                let _ = writeln!(
+                    out,
+                    "  No call to it appears in the code. {}",
+                    implicit_explanation(trait_name)
+                );
+                if users.is_empty() {
+                    let _ = writeln!(out, "  (no tests use {} either)", owner.name);
+                } else {
+                    let _ = writeln!(out, "  These tests use {}, so they may run it:", owner.name);
+                    self.write_tests(&mut out, &walk, &users, target, Some(owner));
+                    self.write_run(&mut out, &users, "Run them:");
+                }
+            } else {
+                let _ = writeln!(out, "  (no tests reach it)");
             }
-            let _ = writeln!(out, "  These tests use {}, so they may run it:", owner.name);
-        }
-        if tests.is_empty() {
-            let _ = writeln!(out, "  (no tests reach it)");
             return Ok(out);
         }
+        if direct.is_empty() {
+            let _ = writeln!(out, "  (none without a call through a trait)");
+        } else {
+            self.write_tests(&mut out, &by_calls, &direct, target, None);
+            self.write_run(&mut out, &direct, "Run them:");
+        }
+        if !through_trait.is_empty() {
+            let _ = writeln!(
+                out,
+                "\nOnly through a call on a trait, which may run another impl instead ({}):",
+                count(through_trait.len(), "test")
+            );
+            self.write_tests(&mut out, &by_any, &through_trait, target, None);
+            let label = if direct.is_empty() {
+                "Run them:"
+            } else {
+                "Run these too:"
+            };
+            self.write_run(&mut out, &through_trait, label);
+        }
+        Ok(out)
+    }
+
+    /// One row per test: its location and the route a walk found to `target`.
+    /// `owner` is the type whose users the walk started from, for a method
+    /// Rust calls without naming it.
+    fn write_tests(
+        &self,
+        out: &mut String,
+        walk: &Walk<'_>,
+        tests: &[&Node],
+        target: &Node,
+        owner: Option<&Node>,
+    ) {
         let shown = &tests[..tests.len().min(LIST_LIMIT)];
         let name_width = shown.iter().map(|n| n.name.len()).max().unwrap_or(0);
         let loc_width = shown.iter().map(|n| location(n).len()).max().unwrap_or(0);
         for test in shown {
-            let steps = self.steps(&walk, &test.id, Direction::Backward);
+            let steps = self.steps(walk, &test.id, Direction::Backward);
             // The last step is the target itself unless the walk started from methods.
             let names: Vec<&str> = steps
                 .ids
@@ -782,8 +829,8 @@ impl Xref {
                 .filter(|id| **id != target.id)
                 .map(|id| self.node(id).name.as_str())
                 .collect();
-            let how = match (names.is_empty(), implicit) {
-                (true, Some((_, owner))) => format!("uses {}", owner.name),
+            let how = match (names.is_empty(), owner) {
+                (true, Some(owner)) => format!("uses {}", owner.name),
                 (true, None) => "direct".to_string(),
                 (false, _) => format!("via {}", names.join(" -> ")),
             };
@@ -798,9 +845,12 @@ impl Xref {
         if tests.len() > LIST_LIMIT {
             let _ = writeln!(out, "  ... and {} more", tests.len() - LIST_LIMIT);
         }
+    }
 
-        let _ = writeln!(out, "\nRun them:");
-        for command in self.test_commands(&tests) {
+    /// The `cargo test` commands for `tests`, under `label`.
+    fn write_run(&self, out: &mut String, tests: &[&Node], label: &str) {
+        let _ = writeln!(out, "\n{label}");
+        for command in self.test_commands(tests) {
             let _ = writeln!(out, "  {command}");
         }
         if tests.iter().any(|t| t.parameterized) {
@@ -811,7 +861,6 @@ impl Xref {
                  the ones given.)"
             );
         }
-        Ok(out)
     }
 
     /// The tests a backward walk reached, other than `target`, by file and line.
@@ -1304,6 +1353,11 @@ impl Steps<'_> {
     }
 }
 
+/// `1 test`, `3 tests`.
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
 /// Things a `callers`, `callees` or `tests` question makes sense for.
 fn is_used_by_name(kind: NodeKind) -> bool {
     kind.is_callable() || matches!(kind, NodeKind::Macro | NodeKind::Const | NodeKind::Static)
@@ -1567,6 +1621,11 @@ mod tests {
     /// The spike fixture's shape: `main` names `CsvReader` and calls `run`,
     /// which calls `Loader::load` on a `dyn Loader`.
     fn spike() -> Xref {
+        let (nodes, edges) = spike_parts();
+        xref(nodes, edges, Vec::new())
+    }
+
+    fn spike_parts() -> (Vec<Node>, Vec<Edge>) {
         use Confidence::*;
         use EdgeKind::*;
         let nodes = vec![
@@ -1619,7 +1678,59 @@ mod tests {
             link("Csv", "csv_load", Contains, Exact, ("src/loader.rs", 9)),
             link("describe", "Csv", UsesType, Exact, ("src/main.rs", 21)),
         ];
-        xref(nodes, edges, Vec::new())
+        (nodes, edges)
+    }
+
+    #[test]
+    fn tests_reached_only_through_a_trait_are_listed_apart() {
+        use Confidence::*;
+        use EdgeKind::*;
+        let (mut nodes, mut edges) = spike_parts();
+        nodes.push(test_fn("t_direct", "tests::t_direct", ("src/csv.rs", 30)));
+        nodes.push(test_fn("t_run", "tests::t_run", ("src/main.rs", 40)));
+        edges.push(link("t_direct", "parse", Calls, Exact, ("src/csv.rs", 31)));
+        edges.push(link("t_run", "run", Calls, Exact, ("src/main.rs", 41)));
+        let a = xref(nodes, edges, Vec::new());
+
+        // `t_run` reaches `parse` only through `run`'s call on a `dyn Loader`.
+        let out = a.tests("CsvReader::parse").unwrap();
+        let (calls, trait_only) = out
+            .split_once(
+                "\nOnly through a call on a trait, which may run another impl instead (1 test):\n",
+            )
+            .unwrap();
+        assert!(calls.contains("t_direct  src/csv.rs:30  direct"), "{out}");
+        assert!(!calls.contains("t_run"), "{out}");
+        assert!(
+            calls.ends_with("Run them:\n  cargo test -p app -- --exact tests::t_direct\n"),
+            "{out}"
+        );
+        assert!(
+            trait_only.contains(
+                "t_run  src/main.rs:40  via run -> <CsvReader as Loader>::load  (through a trait)"
+            ),
+            "{out}"
+        );
+        assert!(
+            trait_only.ends_with("Run these too:\n  cargo test -p app -- --exact tests::t_run\n"),
+            "{out}"
+        );
+
+        // Nothing reaches the impl without the trait.
+        let out = a.tests("<CsvReader as Loader>::load").unwrap();
+        assert!(
+            out.contains("  (none without a call through a trait)\n"),
+            "{out}"
+        );
+        assert!(
+            out.ends_with("Run them:\n  cargo test -p app -- --exact tests::t_run\n"),
+            "{out}"
+        );
+
+        // The trait's own method is called by name, so `t_run` reaches the trait directly.
+        let out = a.tests("Loader::load").unwrap();
+        assert!(out.contains("t_run  src/main.rs:40  via run\n"), "{out}");
+        assert!(!out.contains("Only through"), "{out}");
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{xref, xref_error, xref_in, built, copy_of, fixture, run_in};
+use common::{built, copy_of, fixture, run_in, xref, xref_error, xref_in};
 
 const F: &str = "implicit";
 

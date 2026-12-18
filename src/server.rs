@@ -241,7 +241,9 @@ impl XrefServer {
     #[tool(
         description = "The tests that reach a function through calls, directly or through other \
         functions, and the `cargo test` command that runs just those tests. Use it after changing \
-        a function to know which tests to run. For a type or trait: tests that reach its methods.",
+        a function to know which tests to run. Tests that reach it only through a call on a trait \
+        (`dyn Trait` or a generic) come in a second list with its own command: they may run \
+        another impl instead. For a type or trait: tests that reach its methods.",
         annotations(read_only_hint = true)
     )]
     async fn tests(&self, Parameters(ItemArgs { item }): Parameters<ItemArgs>) -> CallToolResult {
@@ -287,10 +289,7 @@ impl XrefServer {
 impl ServerHandler for XrefServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(
-                "cargo-xref",
-                env!("CARGO_PKG_VERSION"),
-            ))
+            .with_server_info(Implementation::new("cargo-xref", env!("CARGO_PKG_VERSION")))
             .with_instructions(INSTRUCTIONS)
     }
 }

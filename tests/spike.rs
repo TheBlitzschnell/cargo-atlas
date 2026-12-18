@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{xref, xref_error, built};
+use common::{built, xref, xref_error};
 
 const F: &str = "spike";
 
@@ -126,9 +126,7 @@ fn a_location_or_a_crate_path_picks_one_item() {
         "{by_location}"
     );
     assert_eq!(by_location, by_path);
-    assert!(
-        xref_error(F, &["callers", "src/json_reader.rs:11"]).contains("nothing is defined at")
-    );
+    assert!(xref_error(F, &["callers", "src/json_reader.rs:11"]).contains("nothing is defined at"));
 }
 
 #[test]
